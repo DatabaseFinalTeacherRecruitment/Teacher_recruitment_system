@@ -1,47 +1,36 @@
-1.Tool:
+## Tool:
+1.database: postgreSQL
+2.generate password hash: bcrypt
+3.programming language: python
 
-&#x09;(1)database: postgreSQL
+## Initial data:
+1.generate by: GPT
+-condition:
+a. all of female candidate's military status should be '免役'
+b. all candidate should be graduated from university
+c. candidate who need to conflict of interest should less than 1% of the amount ofcandidate due to simulation of real situation
+-number of candidate: 1000
+-number of admin user: 3
+-number of subject: 13 (defined by ourselves)
 
-&#x09;(2)generate password hash: bcrypt
+## File structure:
+-database\schema.sql
+-scripts\'02_import_accounts_bcrypt.py', '03_import_related_data.py', '04_verify_import.sql'
+-data\test_credentials\'Admin_Passwords_Training.csv', 'Admin_Passwords_Training.csv'
+-data\'Application_COI_Declaration.csv', 'Candidate_CTE.csv', 'Candidate_Education.csv', 'Candidate_Experience.csv', 'Candidate_Profile.csv', 'Exam_Application.csv', 'Exam_Session.csv', 'Session_Subject_Quota.csv', 'Teacher_Certificate.csv'
+       
+## Folder Description
 
-&#x09;	programming language: Python
+- `database/`: Contains the PostgreSQL database schema.
+- `scripts/`: Contains Python scripts for importing data and SQL queries for verifying the imported records.
+- `data/`: Contains synthetic CSV datasets for testing the teacher recruitment system.
+- `data/test_credentials/`: Contains fictional candidate and administrator passwords for development and testing only.
 
-2.Initial data:
+## Data Import Order
 
-&#x09;(1)generate by: GPT
-
-&#x09;	condition:
-
-&#x09;	a. all of female candidate's military status should be '免役'
-
-&#x09;	b. all candidate should be graduated from university
-
-&#x09;	c. candidate who need to conflict of interest should less than 1% of the amount of 			    candidate due to simulation of real situation
-
-&#x09;(2)number of candidate: 1000
-
-&#x09;(3)number of admin user: 3
-
-&#x09;(4)number of subject: 13 (defined by ourselves)
-
-3.file structure:
-    |_database
-    |   |_schema.sql
-    |_scripts
-    |   |_02_import_accounts_bcrypt.py
-    |   |_03_import_related_data.py
-    |   |_04_verify_import.sql
-    |_data
-        |_test_credentials
-        |   |_Admin_Passwords_Training.csv
-        |   |_Admin_Passwords_Training.csv
-        |_Application_COI_Declaration.csv
-        |_Candidate_CTE.csv
-        |_Candidate_Education.csv
-        |_Candidate_Experience.csv
-        |_Candidate_Profile.csv
-        |_Exam_Application.csv
-        |_Exam_Session.csv
-        |_Session_Subject_Quota.csv
-        |_Teacher_Certificate.csv
-
+1. Execute `database/schema.sql` to create the database tables.
+2. Ensure that all 13 subjects have been inserted into SUBJECT.
+3. Run `02_import_accounts_bcrypt.py --all` to create the test accounts with bcrypt hashes.
+4. Run `03_import_related_data.py --check` to inspect the CSV files.
+5. On a fresh database, run `03_import_related_data.py --commit` to import the remaining data.
+6. Execute `04_verify_import.sql` to verify the imported records.
