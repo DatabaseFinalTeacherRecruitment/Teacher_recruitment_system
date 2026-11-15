@@ -1,0 +1,33 @@
+
+# Python virtual environments
+.venv/
+venv/
+
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# Environment variables and local credentials
+.env
+.env.*
+!.env.example
+
+# Original private password folder
+training_passwords_PRIVATE/
+**/training_passwords_PRIVATE/
+
+# Local VS Code settings
+.vscode/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Local database files and backups
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.backup
+*.bak
+*.log
