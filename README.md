@@ -1,23 +1,26 @@
 ## Tool:
-1.database: postgreSQL
-2.generate password hash: bcrypt
-3.programming language: python
+
+1. database: postgreSQL
+2. generate password hash: bcrypt
+3. programming language: python
 
 ## Initial data:
-1.generate by: GPT
--condition:
+
+1. generate by: GPT
+- condition:
 a. all of female candidate's military status should be '免役'
 b. all candidate should be graduated from university
 c. candidate who need to conflict of interest should less than 1% of the amount ofcandidate due to simulation of real situation
--number of candidate: 1000
--number of admin user: 3
--number of subject: 13 (defined by ourselves)
+- number of candidate: 1000
+- number of admin user: 3
+- number of subject: 13 (defined by ourselves)
 
 ## File structure:
--database\schema.sql
--scripts\'02_import_accounts_bcrypt.py', '03_import_related_data.py', '04_verify_import.sql'
--data\test_credentials\'Admin_Passwords_Training.csv', 'Admin_Passwords_Training.csv'
--data\'Application_COI_Declaration.csv', 'Candidate_CTE.csv', 'Candidate_Education.csv', 'Candidate_Experience.csv', 'Candidate_Profile.csv', 'Exam_Application.csv', 'Exam_Session.csv', 'Session_Subject_Quota.csv', 'Teacher_Certificate.csv'
+
+- database/schema.sql
+- scripts/'02_import_accounts_bcrypt.py', '03_import_related_data.py', '04_verify_import.sql'
+- data/test_credentials/'Admin_Passwords_Training.csv', 'Admin_Passwords_Training.csv'
+- data/'Application_COI_Declaration.csv', 'Candidate_CTE.csv', 'Candidate_Education.csv', 'Candidate_Experience.csv', 'Candidate_Profile.csv', 'Exam_Application.csv', 'Exam_Session.csv', 'Session_Subject_Quota.csv', 'Teacher_Certificate.csv'
        
 ## Folder Description
 
