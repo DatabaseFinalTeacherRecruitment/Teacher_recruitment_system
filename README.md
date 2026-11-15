@@ -8,9 +8,9 @@
 
 1. generate by: GPT
 - condition:
-a. all of female candidate's military status should be '免役'
-b. all candidate should be graduated from university
-c. candidate who need to conflict of interest should less than 1% of the amount ofcandidate due to simulation of real situation
+(1) all of female candidate's military status should be '免役'
+(2) all candidate should be graduated from university
+(3) candidate who need to conflict of interest should less than 1% of the amount ofcandidate due to simulation of real situation
 - number of candidate: 1000
 - number of admin user: 3
 - number of subject: 13 (defined by ourselves)
