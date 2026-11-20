@@ -1,0 +1,475 @@
+"""試務管理端：場次、招考科別、繳費、准考證、登分、核定、公告、匯出。"""
+from __future__ import annotations
+
+import csv
+import html
+import io
+import json
+from decimal import Decimal
+from typing import Literal, Optional
+
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import HTMLResponse, Response
+
+from .. import history, schemas
+from ..db import db_now, get_conn
+from ..security import current_admin
+
+router = APIRouter(prefix="/admin", tags=["試務管理"], dependencies=[Depends(current_admin)])
+
+STAGE_COLS = {
+    "ticket": ("is_ticket_open", "ticket_open_at"),
+    "prelim": ("is_prelim_open", "prelim_open_at"),
+    "secondary": ("is_secondary_open", "secondary_open_at"),
+}
+
+
+def _session(cur, session_id: str, lock: bool = False) -> dict:
+    cur.execute("SELECT * FROM exam_session WHERE session_id = %s" + (" FOR UPDATE" if lock else ""),
+                (session_id,))
+    s = cur.fetchone()
+    if not s:
+        raise HTTPException(404, "找不到此場次")
+    return s
+
+
+# ---------------- 場次 ----------------
+@router.get("/sessions", summary="所有場次（含各場報名統計）")
+def list_sessions(conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT s.*,
+                      COUNT(a.application_id) AS application_count,
+                      COUNT(a.application_id) FILTER (WHERE a.is_paid) AS paid_count,
+                      COUNT(a.ticket_number) AS ticket_count
+               FROM exam_session s LEFT JOIN exam_application a ON a.session_id = s.session_id
+               GROUP BY s.session_id ORDER BY s.session_id"""
+        )
+        return cur.fetchall()
+
+
+@router.post("/sessions", status_code=201, summary="建立甄選場次")
+def create_session(body: schemas.SessionCreate, conn: psycopg.Connection = Depends(get_conn)):
+    data = body.model_dump()
+    cols = list(data)
+    with conn.cursor() as cur:
+        cur.execute(
+            f"INSERT INTO exam_session ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))}) RETURNING *",
+            [data[c] for c in cols],
+        )
+        return cur.fetchone()
+
+
+@router.get("/sessions/{session_id}", summary="場次詳細資料（含招考科別、員額、門檻與統計）")
+def get_session(session_id: str, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        s = _session(cur, session_id)
+        cur.execute(
+            """SELECT q.*, sb.subject_name,
+                      COUNT(a.application_id) AS application_count,
+                      COUNT(a.application_id) FILTER (WHERE a.is_paid) AS paid_count,
+                      COUNT(a.application_id) FILTER (WHERE a.prelim_result = '通過') AS prelim_passed,
+                      COUNT(a.application_id) FILTER (WHERE a.secondary_result = '正取') AS admitted
+               FROM session_subject_quota q
+               JOIN subject sb ON sb.subject_id = q.subject_id
+               LEFT JOIN exam_application a ON a.session_id = q.session_id AND a.subject_id = q.subject_id
+               WHERE q.session_id = %s
+               GROUP BY q.session_id, q.subject_id, sb.subject_name ORDER BY q.subject_id""",
+            (session_id,),
+        )
+        s["subjects"] = cur.fetchall()
+        return s
+
+
+@router.patch("/sessions/{session_id}", summary="修改場次設定（只傳要改的欄位）")
+def update_session(session_id: str, body: schemas.SessionUpdate, conn: psycopg.Connection = Depends(get_conn)):
+    data = body.model_dump(exclude_unset=True)
+    if not data:
+        raise HTTPException(400, "沒有要修改的欄位")
+    with conn.cursor() as cur:
+        _session(cur, session_id, lock=True)
+        sets = ", ".join(f"{c} = %s" for c in data)
+        cur.execute(f"UPDATE exam_session SET {sets} WHERE session_id = %s RETURNING *",
+                    [*data.values(), session_id])
+        return cur.fetchone()
+
+
+@router.post("/sessions/{session_id}/publish", summary="開放或關閉准考證／初試／複試查詢")
+def publish(session_id: str, body: schemas.PublishIn, conn: psycopg.Connection = Depends(get_conn)):
+    flag, at = STAGE_COLS[body.stage]
+    with conn.cursor() as cur:
+        _session(cur, session_id, lock=True)
+        open_at = body.open_at or db_now(cur)
+        if body.open:
+            cur.execute(f"UPDATE exam_session SET {flag} = TRUE, {at} = %s WHERE session_id = %s RETURNING *",
+                        (open_at, session_id))
+        else:
+            cur.execute(f"UPDATE exam_session SET {flag} = FALSE WHERE session_id = %s RETURNING *",
+                        (session_id,))
+        return cur.fetchone()
+
+
+# ---------------- 招考科別與員額 ----------------
+@router.put("/sessions/{session_id}/subjects/{subject_id}", summary="新增或修改招考科別的員額與門檻")
+def upsert_quota(session_id: str, subject_id: str, body: schemas.QuotaIn,
+                 conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        _session(cur, session_id)
+        cur.execute(
+            """INSERT INTO session_subject_quota (session_id, subject_id, quota, prelim_threshold, secondary_threshold)
+               VALUES (%s, %s, %s, %s, %s)
+               ON CONFLICT (session_id, subject_id) DO UPDATE
+               SET quota = EXCLUDED.quota, prelim_threshold = EXCLUDED.prelim_threshold,
+                   secondary_threshold = EXCLUDED.secondary_threshold
+               RETURNING *""",
+            (session_id, subject_id, body.quota, body.prelim_threshold, body.secondary_threshold),
+        )
+        return cur.fetchone()
+
+
+@router.delete("/sessions/{session_id}/subjects/{subject_id}", status_code=204,
+               summary="移除招考科別（已有人報名則不可移除）")
+def delete_quota(session_id: str, subject_id: str, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM session_subject_quota WHERE session_id = %s AND subject_id = %s",
+                    (session_id, subject_id))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "本場次沒有這個科別")
+
+
+# ---------------- 報名名單 ----------------
+ADMIN_APP_SELECT = """
+    SELECT a.*, sb.subject_name, p.last_name || p.first_name AS candidate_name,
+           p.email, p.phone_number
+    FROM exam_application a
+    JOIN subject sb ON sb.subject_id = a.subject_id
+    JOIN candidate_profile p ON p.candidate_id = a.candidate_id AND p.version = a.profile_version
+"""
+
+
+@router.get("/sessions/{session_id}/applications", summary="報名名單（可依科別、繳費狀態篩選）")
+def list_applications(session_id: str, subject_id: Optional[str] = None, is_paid: Optional[bool] = None,
+                      conn: psycopg.Connection = Depends(get_conn)):
+    sql = ADMIN_APP_SELECT + " WHERE a.session_id = %s"
+    params: list = [session_id]
+    if subject_id:
+        sql += " AND a.subject_id = %s"
+        params.append(subject_id)
+    if is_paid is not None:
+        sql += " AND a.is_paid = %s"
+        params.append(is_paid)
+    sql += " ORDER BY a.subject_id, a.ticket_number NULLS LAST, a.applied_at"
+    with conn.cursor() as cur:
+        _session(cur, session_id)
+        cur.execute(sql, params)
+        return cur.fetchall()
+
+
+@router.get("/applications/{application_id}", summary="單筆報名詳細（含報名當下履歷與利益衝突申報）")
+def get_application(application_id: int, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        a = _application_detail(cur, application_id)
+        if not a:
+            raise HTTPException(404, "找不到此報名")
+        return a
+
+
+def _application_detail(cur, application_id: int) -> dict | None:
+    cur.execute(ADMIN_APP_SELECT + " WHERE a.application_id = %s", (application_id,))
+    a = cur.fetchone()
+    if not a:
+        return None
+    cur.execute("SELECT stakeholder_name, relationship FROM application_coi_declaration "
+                "WHERE application_id = %s ORDER BY stakeholder_name", (application_id,))
+    a["coi_declarations"] = cur.fetchall()
+    a["resume_snapshot"] = history.resume_snapshot(cur, a["candidate_id"], a["profile_version"], a["applied_at"])
+    return a
+
+
+@router.patch("/applications/{application_id}", summary="人工登錄或核定單筆報名的成績、結果、備註")
+def update_application(application_id: int, body: schemas.ApplicationAdminUpdate,
+                       conn: psycopg.Connection = Depends(get_conn)):
+    data = body.model_dump(exclude_unset=True)
+    if not data:
+        raise HTTPException(400, "沒有要修改的欄位")
+    with conn.cursor() as cur:
+        sets = ", ".join(f"{c} = %s" for c in data)
+        cur.execute(f"UPDATE exam_application SET {sets} WHERE application_id = %s RETURNING *",
+                    [*data.values(), application_id])
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(404, "找不到此報名")
+        return row
+
+
+@router.get("/candidates/{candidate_id}", summary="查詢考生目前履歷、個資版本與報名紀錄")
+def get_candidate(candidate_id: str, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        cur.execute("SELECT candidate_id, created_at FROM candidate_account WHERE candidate_id = %s",
+                    (candidate_id,))
+        acct = cur.fetchone()
+        if not acct:
+            raise HTTPException(404, "找不到此考生")
+        result = history.current_resume(cur, candidate_id)
+        result["created_at"] = acct["created_at"]
+        cur.execute("SELECT version, updated_at FROM candidate_profile WHERE candidate_id = %s ORDER BY version",
+                    (candidate_id,))
+        result["profile_versions"] = cur.fetchall()
+        cur.execute("SELECT application_id, session_id, subject_id, applied_at, is_paid, ticket_number, "
+                    "prelim_result, secondary_result FROM exam_application WHERE candidate_id = %s "
+                    "ORDER BY applied_at", (candidate_id,))
+        result["applications"] = cur.fetchall()
+        return result
+
+
+# ---------------- 繳費與准考證 ----------------
+@router.post("/sessions/{session_id}/payments", summary="登錄出納組回傳的已繳費名單")
+def mark_payments(session_id: str, body: schemas.PaymentIn, conn: psycopg.Connection = Depends(get_conn)):
+    if not body.application_ids and not body.candidate_ids:
+        raise HTTPException(400, "請提供 application_ids 或 candidate_ids")
+    with conn.cursor() as cur:
+        _session(cur, session_id)
+        cur.execute(
+            """UPDATE exam_application SET is_paid = %s
+               WHERE session_id = %s AND (application_id = ANY(%s) OR candidate_id = ANY(%s))
+               RETURNING application_id, candidate_id""",
+            (body.is_paid, session_id, body.application_ids, [c.upper() for c in body.candidate_ids]),
+        )
+        updated = cur.fetchall()
+    found_apps = {r["application_id"] for r in updated}
+    found_cids = {r["candidate_id"] for r in updated}
+    return {
+        "updated": len(updated),
+        "not_found_application_ids": [i for i in body.application_ids if i not in found_apps],
+        "not_found_candidate_ids": [c for c in body.candidate_ids if c.upper() not in found_cids],
+    }
+
+
+@router.post("/sessions/{session_id}/tickets", summary="為已繳費、尚無准考證的考生配發准考證號碼")
+def assign_tickets(session_id: str, conn: psycopg.Connection = Depends(get_conn)):
+    """號碼 = 場次ID + 科別ID + 4 位流水號，各科依報名時間排序，接續已配發的最大號。"""
+    with conn.cursor() as cur:
+        s = _session(cur, session_id, lock=True)  # 鎖場次，避免兩人同時配號
+        if db_now(cur) <= s["registration_end_at"]:
+            raise HTTPException(400, "報名尚未截止，不能配發准考證")
+        cur.execute(
+            """WITH base AS (
+                   SELECT subject_id, COALESCE(MAX(RIGHT(ticket_number, 4)::int), 0) AS last_no
+                   FROM exam_application WHERE session_id = %(s)s AND ticket_number IS NOT NULL
+                   GROUP BY subject_id),
+               todo AS (
+                   SELECT a.application_id, a.subject_id,
+                          COALESCE(b.last_no, 0)
+                            + ROW_NUMBER() OVER (PARTITION BY a.subject_id ORDER BY a.applied_at, a.application_id) AS no
+                   FROM exam_application a LEFT JOIN base b ON b.subject_id = a.subject_id
+                   WHERE a.session_id = %(s)s AND a.is_paid AND a.ticket_number IS NULL)
+               UPDATE exam_application a
+               SET ticket_number = %(s)s || t.subject_id || LPAD(t.no::text, 4, '0')
+               FROM todo t WHERE a.application_id = t.application_id
+               RETURNING a.application_id, a.candidate_id, a.subject_id, a.ticket_number""",
+            {"s": session_id},
+        )
+        rows = cur.fetchall()  # 流水號超過 9999 時，資料表的 CHECK 會擋下並回傳 400
+    return {"assigned": len(rows), "tickets": sorted(rows, key=lambda r: r["ticket_number"])}
+
+
+# ---------------- 登分 ----------------
+def _record_scores(cur, session_id: str, stage: Literal["prelim", "secondary"], items) -> dict:
+    col = f"{stage}_score"
+    updated, missing = 0, []
+    for it in items:
+        if it.ticket_number is not None:
+            where, key = "ticket_number = %s", it.ticket_number
+        else:
+            where, key = "application_id = %s", it.application_id
+        cur.execute(
+            f"UPDATE exam_application SET {col} = %s WHERE session_id = %s AND {where} "
+            "AND ticket_number IS NOT NULL",
+            (it.score, session_id, key),
+        )
+        if cur.rowcount == 1:
+            updated += 1
+        else:
+            missing.append(key)
+    return {"updated": updated, "not_found": missing}
+
+
+@router.put("/sessions/{session_id}/scores/prelim", summary="批次登錄初試成績（依准考證號碼或報名序號）")
+def record_prelim(session_id: str, body: schemas.ScoresIn, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        _session(cur, session_id)
+        return _record_scores(cur, session_id, "prelim", body.items)
+
+
+@router.put("/sessions/{session_id}/scores/secondary",
+            summary="批次登錄複試成績（只限具複試資格者）")
+def record_secondary(session_id: str, body: schemas.ScoresIn, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        _session(cur, session_id)
+        return _record_scores(cur, session_id, "secondary", body.items)
+
+
+# ---------------- 依門檻產生結果（試務人員可再人工修改）----------------
+@router.post("/sessions/{session_id}/prelim/decide",
+             summary="依各科初試門檻產生初試結果與複試資格")
+def decide_prelim(session_id: str, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        _session(cur, session_id, lock=True)
+        cur.execute("SELECT subject_id FROM session_subject_quota WHERE session_id = %s "
+                    "AND prelim_threshold IS NULL", (session_id,))
+        unset = [r["subject_id"] for r in cur.fetchall()]
+        if unset:
+            raise HTTPException(400, f"以下科別尚未設定初試門檻：{', '.join(unset)}")
+        cur.execute(
+            """UPDATE exam_application a
+               SET prelim_result = CASE WHEN a.prelim_score >= q.prelim_threshold THEN '通過' ELSE '未通過' END,
+                   is_secondary_qualified = COALESCE(a.prelim_score >= q.prelim_threshold, FALSE)
+               FROM session_subject_quota q
+               WHERE q.session_id = a.session_id AND q.subject_id = a.subject_id
+                 AND a.session_id = %s AND a.ticket_number IS NOT NULL
+               RETURNING a.subject_id, a.prelim_result""",
+            (session_id,),
+        )
+        return _summary(cur.fetchall(), "prelim_result")
+
+
+@router.post("/sessions/{session_id}/secondary/decide",
+             summary="依複試門檻與員額產生正取／備取／未錄取")
+def decide_secondary(session_id: str, conn: psycopg.Connection = Depends(get_conn)):
+    """各科：複試成績 >= 門檻者依分數高低排序，前 quota 名正取，其餘達門檻者備取，其他未錄取。"""
+    with conn.cursor() as cur:
+        _session(cur, session_id, lock=True)
+        cur.execute("SELECT subject_id FROM session_subject_quota WHERE session_id = %s "
+                    "AND secondary_threshold IS NULL", (session_id,))
+        unset = [r["subject_id"] for r in cur.fetchall()]
+        if unset:
+            raise HTTPException(400, f"以下科別尚未設定複試門檻：{', '.join(unset)}")
+        cur.execute(
+            """WITH ranked AS (
+                   SELECT a.application_id, q.quota,
+                          a.secondary_score >= q.secondary_threshold AS passed,
+                          ROW_NUMBER() OVER (PARTITION BY a.subject_id
+                                             ORDER BY (a.secondary_score >= q.secondary_threshold) DESC NULLS LAST,
+                                                      a.secondary_score DESC NULLS LAST, a.application_id) AS rk
+                   FROM exam_application a
+                   JOIN session_subject_quota q ON q.session_id = a.session_id AND q.subject_id = a.subject_id
+                   WHERE a.session_id = %s AND a.is_secondary_qualified)
+               UPDATE exam_application a
+               SET secondary_result = CASE WHEN r.passed AND r.rk <= r.quota THEN '正取'
+                                           WHEN r.passed THEN '備取' ELSE '未錄取' END
+               FROM ranked r WHERE a.application_id = r.application_id
+               RETURNING a.subject_id, a.secondary_result""",
+            (session_id,),
+        )
+        return _summary(cur.fetchall(), "secondary_result")
+
+
+def _summary(rows: list[dict], col: str) -> dict:
+    out: dict[str, dict[str, int]] = {}
+    for r in rows:
+        out.setdefault(r["subject_id"], {}).setdefault(r[col], 0)
+        out[r["subject_id"]][r[col]] += 1
+    return {"updated": len(rows), "by_subject": out}
+
+
+# ---------------- 匯出（報名當下履歷）----------------
+@router.get("/sessions/{session_id}/export", summary="匯出本場次所有報名者當初留存的履歷（json / csv / html 可列印）")
+def export(session_id: str, format: Literal["json", "csv", "html"] = Query("json"),
+           subject_id: Optional[str] = None, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        s = _session(cur, session_id)
+        sql, params = "SELECT application_id FROM exam_application WHERE session_id = %s", [session_id]
+        if subject_id:
+            sql += " AND subject_id = %s"
+            params.append(subject_id)
+        cur.execute(sql + " ORDER BY subject_id, ticket_number NULLS LAST, applied_at", params)
+        apps = [_application_detail(cur, r["application_id"]) for r in cur.fetchall()]
+    filename = f"{session_id}{'_' + subject_id if subject_id else ''}_applications"
+    if format == "json":
+        body = json.dumps(jsonable_encoder(apps), ensure_ascii=False, indent=2)
+        return Response(body, media_type="application/json; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{filename}.json"'})
+    if format == "csv":
+        return Response("﻿" + _to_csv(apps), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'})
+    return HTMLResponse(_to_html(s, apps))
+
+
+def _fmt(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "是" if v else "否"
+    if isinstance(v, Decimal):
+        return format(v.normalize(), "f")
+    return str(v)
+
+
+def _edu_text(rows):
+    return "；".join(f"{r['degree_level']} {r['school_name']} {r['major_department']} {r['edu_status']}"
+                    f"{(' ' + r['graduation_year_month']) if r['graduation_year_month'] else ''}" for r in rows)
+
+
+def _cte_text(rows):
+    return "；".join(f"{r['subject_id']} {r['cert_number']}（{r['program_school']}）" for r in rows)
+
+
+def _cert_text(rows):
+    return "；".join(f"{r['subject_id']} {r['certificate_number']}（{r['issue_date']}）" for r in rows)
+
+
+def _exp_text(rows):
+    return "；".join(f"{r['school_name']} {r['job_title']} {r['start_date']}~{_fmt(r['end_date']) or '迄今'}"
+                    for r in rows)
+
+
+def _to_csv(apps: list[dict]) -> str:
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["報名序號", "准考證號碼", "科別", "身分證字號", "姓名", "性別", "生日", "電話", "Email",
+                "通訊地址", "戶籍地址", "兵役", "實習學校", "學歷", "師資職前教育證明", "教師證書", "服務經歷",
+                "利益衝突申報", "已繳費", "初試成績", "初試結果", "複試資格", "複試成績", "複試結果", "報名時間"])
+    for a in apps:
+        snap, p = a["resume_snapshot"], a["resume_snapshot"]["profile"]
+        w.writerow([
+            a["application_id"], _fmt(a["ticket_number"]), a["subject_name"], a["candidate_id"],
+            p["last_name"] + p["first_name"], p["gender"], p["birth_date"], p["phone_number"], p["email"],
+            p["contact_address"], p["permanent_address"], p["military_status"], _fmt(p["internship_school"]),
+            _edu_text(snap["education"]), _cte_text(snap["cte"]), _cert_text(snap["certificates"]),
+            _exp_text(snap["experience"]),
+            "；".join(f"{c['stakeholder_name']}（{c['relationship']}）" for c in a["coi_declarations"]),
+            _fmt(a["is_paid"]), _fmt(a["prelim_score"]), _fmt(a["prelim_result"]),
+            _fmt(a["is_secondary_qualified"]), _fmt(a["secondary_score"]), _fmt(a["secondary_result"]),
+            a["applied_at"],
+        ])
+    return buf.getvalue()
+
+
+def _to_html(s: dict, apps: list[dict]) -> str:
+    e = lambda v: html.escape(_fmt(v))  # noqa: E731
+    pages = []
+    for a in apps:
+        snap, p = a["resume_snapshot"], a["resume_snapshot"]["profile"]
+        rows = [
+            ("准考證號碼", a["ticket_number"]), ("報考科別", a["subject_name"]),
+            ("身分證字號", a["candidate_id"]), ("姓名", p["last_name"] + p["first_name"]),
+            ("性別", p["gender"]), ("出生日期", p["birth_date"]), ("電話", p["phone_number"]),
+            ("Email", p["email"]), ("通訊地址", p["contact_address"]), ("戶籍地址", p["permanent_address"]),
+            ("兵役狀況", p["military_status"]), ("實習學校", p["internship_school"]),
+            ("學歷", _edu_text(snap["education"])), ("師資職前教育證明", _cte_text(snap["cte"])),
+            ("教師證書", _cert_text(snap["certificates"])), ("學校服務經歷", _exp_text(snap["experience"])),
+            ("利益衝突申報", "；".join(f"{c['stakeholder_name']}（{c['relationship']}）"
+                                    for c in a["coi_declarations"]) or "無"),
+            ("報名時間", a["applied_at"]), ("履歷版本", f"第 {a['profile_version']} 版"),
+        ]
+        trs = "".join(f"<tr><th>{html.escape(k)}</th><td>{e(v)}</td></tr>" for k, v in rows)
+        pages.append(f'<section><h2>{e(s["session_name"])}　報名表</h2>'
+                     f'<p>報名序號 {a["application_id"]}</p><table>{trs}</table></section>')
+    return f"""<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<title>{e(s['session_id'])} 報名資料匯出</title>
+<style>body{{font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;margin:24px}}
+section{{page-break-after:always;margin-bottom:32px}}table{{border-collapse:collapse;width:100%}}
+th,td{{border:1px solid #888;padding:6px 8px;text-align:left;vertical-align:top}}th{{width:9em;background:#f0f0f0}}
+</style></head><body>{''.join(pages) or '<p>本場次沒有報名資料</p>'}</body></html>"""
