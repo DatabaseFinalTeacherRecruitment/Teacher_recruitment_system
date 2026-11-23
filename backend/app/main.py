@@ -7,16 +7,20 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import psycopg
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from psycopg import errors
 
 from .config import settings
 from .db import create_pool
 from .routers import admin, auth, candidate, public
+
+PHOTO_DIR = Path(__file__).resolve().parents[2] / "data" / "photos"
 
 DESCRIPTION = """
 第 05 組期末專案「中學教師甄選系統」的後端 API。
@@ -67,6 +71,11 @@ def create_app(database_url: str | None = None) -> FastAPI:
     app.include_router(public.router)
     app.include_router(candidate.router)
     app.include_router(admin.router)
+
+    # 考生照片：資料庫的 photo_url 是 "photos/<身分證字號>.jpg"，
+    # 前端用 <img src="http://127.0.0.1:8000/" + photo_url> 即可顯示
+    if PHOTO_DIR.is_dir():
+        app.mount("/photos", StaticFiles(directory=PHOTO_DIR), name="photos")
 
     @app.get("/health", tags=["公開資訊"], summary="檢查後端與資料庫是否正常")
     def health(request: Request):

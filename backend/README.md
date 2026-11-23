@@ -74,6 +74,7 @@ await fetch("http://127.0.0.1:8000/me/applications", {
 | GET | `/subjects` | 13 個科別 |
 | GET | `/sessions` | 查詢期間內的場次，含 `status`：尚未開放報名／報名中／報名已截止 |
 | GET | `/sessions/{session_id}` | 單一場次與招考科別、員額 |
+| GET | `/photos/{身分證字號}.jpg` | 考生照片（來自 `data/photos/`）。個人資料的 `photo_url` 是 `photos/xxx.jpg`，前端直接接在後端網址後面即可：`<img src="http://127.0.0.1:8000/photos/xxx.jpg">` |
 | POST | `/auth/candidate/register` | 考生註冊（身分證字號＋密碼＋個資），成功直接回傳 token |
 | POST | `/auth/candidate/login`、`/auth/admin/login` | 登入 |
 

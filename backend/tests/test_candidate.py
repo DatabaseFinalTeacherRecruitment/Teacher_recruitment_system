@@ -12,6 +12,12 @@ def test_health(client):
     assert client.get("/health").json() == {"status": "ok"}
 
 
+def test_candidate_photos_are_served(client):
+    r = client.get("/photos/V215229142.jpg")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert client.get("/photos/NOPE.jpg").status_code == 404
+
+
 def test_subjects_are_seeded(client):
     subjects = client.get("/subjects").json()
     assert len(subjects) == 13 and {"subject_id": "CH", "subject_name": "國文"} in subjects
