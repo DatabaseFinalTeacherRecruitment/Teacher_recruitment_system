@@ -6,7 +6,7 @@
 
 ## Initial data:
 
-1. generate by: GPT
+generate by: GPT
 - condition:
 (1) all of female candidate's military status should be '免役'
 (2) all candidate should be graduated from university
@@ -20,13 +20,14 @@
 - database/schema.sql
 - scripts/'02_import_accounts_bcrypt.py', '03_import_related_data.py', '04_verify_import.sql'
 - data/test_credentials/'Admin_Passwords_Training.csv', 'Admin_Passwords_Training.csv'
+- data/photos
 - data/'Application_COI_Declaration.csv', 'Candidate_CTE.csv', 'Candidate_Education.csv', 'Candidate_Experience.csv', 'Candidate_Profile.csv', 'Exam_Application.csv', 'Exam_Session.csv', 'Session_Subject_Quota.csv', 'Teacher_Certificate.csv'
        
 ## Folder Description
 
 - `database/`: Contains the PostgreSQL database schema.
 - `scripts/`: Contains Python scripts for importing data and SQL queries for verifying the imported records.
-- `data/`: Contains synthetic CSV datasets for testing the teacher recruitment system.
+- `data/`: Contains synthetic CSV datasets and photos for testing the teacher recruitment system.
 - `data/test_credentials/`: Contains fictional candidate and administrator passwords for development and testing only.
 
 ## Data Import Order
