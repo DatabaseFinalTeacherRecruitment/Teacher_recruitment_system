@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="zh-tw">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <title id="profile-page-title">{{ school_name }}教師甄選 — {{ "報名與查詢系統" if session.get("role") == "candidate" else "試務管理系統" }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+    <style>
+      .profile-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      /* 考生總覽橫幅卡片 */
+      .hero-card {
+        background: #ffffff;
+        border-radius: 12px;
+        border: 1px solid #e2e8f0;
+        padding: 24px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 24px;
+        align-items: center;
+      }
+      @media (max-width: 900px) {
+        .hero-card {
+          grid-template-columns: 1fr;
+          text-align: center;
+        }
+      }
+      .hero-photo-wrap {
+        width: 110px;
+        height: 140px;
+        border-radius: 10px;
+        overflow: hidden;
+        border: 2px solid #e2e8f0;
+        background: #f1f5f9;
+        margin: 0 auto;
+      }
+      .hero-photo-wrap img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .hero-info {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .hero-header-line {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .hero-name {
+        font-size: 24px;
+        font-weight: 800;
+        color: #0f172a;
+        margin: 0;
+      }
+      .p-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 9px;
+        border-radius: 9999px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .p-badge-id {
+        background: #e0f2fe;
+        color: #0369a1;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 13px;
+      }
+      .p-badge-gray {
+        background: #f1f5f9;
+        color: #334155;
+        border: 1px solid #e2e8f0;
+      }
+      .p-badge-primary {
+        background: #f0fdfa;
+        color: #0f766e;
+      }
+      .p-badge-success {
+        background: #dcfce7;
+        color: #15803d;
+      }
+      .p-badge-danger {
+        background: #fee2e2;
+        color: #b91c1c;
+      }
+
+      .hero-meta-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 6px 16px;
+        font-size: 13.5px;
+        color: #475569;
+        margin-top: 4px;
+      }
+      .hero-meta-grid span strong {
+        color: #1e293b;
+      }
+
+      .hero-stats {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        min-width: 240px;
+      }
+      .stat-box {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 10px 12px;
+        text-align: center;
+      }
+      .stat-label {
+        font-size: 12px;
+        font-weight: 600;
+        color: #64748b;
+      }
+      .stat-val {
+        font-size: 20px;
+        font-weight: 800;
+        color: #1e293b;
+        margin-top: 2px;
+      }
+
+      /* 區塊卡片 */
+      .content-section {
+        background: #ffffff;
+        border-radius: 12px;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        overflow: hidden;
+      }
+      .content-section-header {
+        padding: 18px 24px;
+        background: #ffffff;
+        border-bottom: 1px solid #e2e8f0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 16px;
+      }
+      .section-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .section-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 6px;
+        background: #f0fdfa;
+        color: #0f766e;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+        font-weight: 700;
+      }
+      .section-title {
+        font-size: 18px;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0;
+      }
+      .section-subtitle {
+        font-size: 13px;
+        color: #64748b;
+        margin: 2px 0 0 0;
+      }
+      .content-section-body {
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .preview-block {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        overflow: hidden;
+      }
+      .preview-block-title {
+        background: #f8fafc;
+        padding: 12px 18px;
+        font-size: 14.5px;
+        font-weight: 700;
+        color: #1e293b;
+        border-bottom: 1px solid #e2e8f0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .preview-block-body {
+        padding: 18px;
+      }
+
+      .def-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 14px 16px;
+      }
+      .def-item {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .def-item label {
+        font-size: 12px;
+        font-weight: 600;
+        color: #64748b;
+        padding: 0;
+        margin: 0;
+      }
+      .def-item .val {
+        font-size: 14px;
+        font-weight: 500;
+        color: #1e293b;
+        padding: 6px 10px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        min-height: 34px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .mono {
+        font-family: "JetBrains Mono", monospace;
+      }
+      .score-pass {
+        color: #0f766e;
+        font-weight: 700;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body class="admin-page">
+    <!-- 頂部系統導航列（與全站一致） -->
+    <header class="navbar">
+      <div class="nav-brand">
+        <div class="brand-text">
+          <h1>{{ school_name }}教師甄選</h1>
+          <p>{{ "報名與查詢系統" if session.get("role") == "candidate" else "試務管理系統" }}</p>
+        </div>
+      </div>
+
+      <div class="nav-user">
+        <div class="admin-pill">
+          {% if session.get("role") == "candidate" %}
+          <span>{{ session.get("candidate_name", "考生") }}</span>
+          {% else %}
+          <span id="current-admin-name">{{ session.get("username", "admin") }}</span>
+          {% endif %}
+        </div>
+        {% if session.get("role") == "candidate" %}
+        <button class="btn-outline-red" onclick="window.location.href='/candidate_logout'">登出</button>
+        {% else %}
+        <button class="btn-outline-red" onclick="handleAdminLogout()">登出</button>
+        {% endif %}
+      </div>
+    </header>
+
+    <!-- 頁面主體 -->
+    <main>
+      <!-- 主要功能頁籤切換欄（與全站一致） -->
+      <nav class="tabs-bar">
+        {% if session.get("role") == "candidate" %}
+        <button class="tab-btn" onclick="window.location.href='/candidate_home'">
+          <span class="tab-badge">1</span>
+          <span>進行中之甄選與成績查詢</span>
+        </button>
+        <button class="tab-btn" onclick="window.location.href='/profile/{{ user_id }}/edit'">
+          <span class="tab-badge">2</span>
+          <span>維護個人履歷表</span>
+        </button>
+        <button class="tab-btn active" onclick="window.location.href='/profile/{{ user_id }}'">
+          <span class="tab-badge">3</span>
+          <span>預覽個人履歷與歷次紀錄</span>
+        </button>
+        {% else %}
+        <button class="tab-btn {{ 'active' if is_locked else '' }}" onclick="window.location.href='/admin_home'">
+          <span class="tab-badge">1</span>
+          <span>甄選場次建立與管理</span>
+        </button>
+        <button class="tab-btn {{ '' if is_locked else 'active' }}" onclick="window.location.href='/admin_home?tab=tab-all-candidates'">
+          <span class="tab-badge">2</span>
+          <span>全體註冊考生資料</span>
+        </button>
+        <button class="tab-btn" onclick="window.location.href='/admin_home?tab=tab-subjects'">
+          <span class="tab-badge">3</span>
+          <span>招考科別代碼管理</span>
+        </button>
+        {% endif %}
+      </nav>
+
+      <!-- ================= 唯讀考生個人履歷與歷次應考紀錄工作區 ================= -->
+      <section class="tab-pane active">
+        <div
+          id="candidate-profile-view"
+          class="profile-stack"
+          data-user-id="{{ user_id }}"
+          data-event-code="{{ event_code or '' }}"
+          data-is-locked="{{ 'true' if is_locked else 'false' }}"
+        >
+          <!-- 頂部返回列 -->
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            {% if session.get("role") == "candidate" %}
+            <button
+              class="btn btn-outline"
+              onclick="window.location.href='/candidate_home'"
+              style="padding: 7px 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; border-radius: 8px;"
+            >
+              <span style="font-size: 15px;">←</span> 返回考生服務主頁
+            </button>
+            {% elif is_locked and event_code %}
+            <button
+              class="btn btn-outline"
+              onclick="window.location.href='/admin/event/{{ event_code }}'"
+              style="padding: 7px 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; border-radius: 8px;"
+            >
+              <span style="font-size: 15px;">←</span> 返回場次 {{ event_code }} 詳情
+            </button>
+            {% else %}
+            <button
+              class="btn btn-outline"
+              onclick="window.location.href='/admin_home?tab=tab-all-candidates'"
+              style="padding: 7px 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; border-radius: 8px;"
+            >
+              <span style="font-size: 15px;">←</span> 返回全體註冊考生資料
+            </button>
+            {% endif %}
+            {% if is_locked and event_code %}
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <span style="font-size: 14px; font-weight: 700; color: #334155;">場次 {{ event_code }} 履歷</span>
+              <button
+                type="button"
+                class="btn"
+                style="font-size: 13px; padding: 6px 12px; background: #fef3c7; color: #b45309; border: 1px solid #fde68a;"
+                onclick="exportCurrentProfileResume()"
+              >
+                匯出履歷表
+              </button>
+            </div>
+            {% endif %}
+          </div>
+
+          <!-- 考生總覽橫幅卡片 -->
+          <div class="hero-card">
+            <div class="hero-photo-wrap">
+              <img id="pf-photo" src="" alt="考生證件照" />
+            </div>
+
+            <div class="hero-info">
+              <div class="hero-header-line">
+                <h1 id="pf-full-name" class="hero-name"></h1>
+                <span id="pf-user-id-badge" class="p-badge p-badge-id"></span>
+                <span id="pf-gender-badge" class="p-badge p-badge-gray"></span>
+                <span id="pf-military-badge" class="p-badge p-badge-primary"></span>
+                <span id="pf-cert-subject-badges" style="display: inline-flex; gap: 6px; flex-wrap: wrap;"></span>
+              </div>
+
+              <div class="hero-meta-grid">
+                <span><strong>身分證字號：</strong><span id="pf-meta-id-number" class="mono"></span></span>
+                <span><strong>出生年月日：</strong><span id="pf-meta-birth" class="mono"></span></span>
+                <span><strong>聯絡電話：</strong><span id="pf-meta-phone"></span></span>
+                <span><strong>電子郵件：</strong><span id="pf-meta-email"></span></span>
+                <span><strong>實習學校：</strong><span id="pf-meta-internship"></span></span>
+                <span><strong>最高學歷：</strong><span id="pf-meta-education"></span></span>
+                <span style="grid-column: 1 / -1;"><strong>現職或最近經歷：</strong><span id="pf-meta-experience"></span></span>
+              </div>
+            </div>
+
+            <div class="hero-stats">
+              <div class="stat-box">
+                <div class="stat-label">報名次數</div>
+                <div class="stat-val" style="color: #0284c7;">
+                  <span id="pf-stat-applications">0</span>
+                  <span style="font-size: 13px; font-weight: normal; color: #64748b;">次</span>
+                </div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-label">未繳費次數</div>
+                <div id="pf-stat-unpaid-wrap" class="stat-val" style="color: #64748b;">
+                  <span id="pf-stat-unpaid">0</span>
+                  <span style="font-size: 13px; font-weight: normal; color: #64748b;">次</span>
+                </div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-label">初試平均分數</div>
+                <div class="stat-val" style="color: #0f766e;">
+                  <span id="pf-stat-prelim-avg">-</span>
+                  <span style="font-size: 13px; font-weight: normal; color: #64748b;">分</span>
+                </div>
+                <div id="pf-stat-prelim-count" style="font-size: 11.5px; color: #64748b; margin-top: 2px;">共計 0 次</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-label">複試平均分數</div>
+                <div class="stat-val" style="color: #0284c7;">
+                  <span id="pf-stat-secondary-avg">-</span>
+                  <span style="font-size: 13px; font-weight: normal; color: #64748b;">分</span>
+                </div>
+                <div id="pf-stat-secondary-count" style="font-size: 11.5px; color: #64748b; margin-top: 2px;">共計 0 次</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 區塊一：考生個人履歷表（唯讀） -->
+          <div class="content-section">
+            <div class="content-section-header">
+              <div class="section-title-wrap">
+                <div class="section-icon">1</div>
+                <div>
+                  <h2 class="section-title">一、考生個人履歷表</h2>
+                  <p class="section-subtitle">展示考生基本個人資料、學歷、修畢職前教育、合格證書與服務經歷。</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="content-section-body">
+              <!-- 基本個人資料 -->
+              <div class="preview-block">
+                <div class="preview-block-title">
+                  <span>基本個人資料</span>
+                </div>
+                <div class="preview-block-body">
+                  <div class="def-grid">
+                    <div class="def-item"><label>姓氏</label><div id="pf-last-name" class="val"></div></div>
+                    <div class="def-item"><label>名字</label><div id="pf-first-name" class="val"></div></div>
+                    <div class="def-item"><label>身分證統一編號</label><div id="pf-id-number" class="val mono"></div></div>
+                    <div class="def-item"><label>生理性別</label><div id="pf-gender" class="val"></div></div>
+                    <div class="def-item"><label>出生年月日</label><div id="pf-birth-date" class="val mono"></div></div>
+                    <div class="def-item"><label>兵役狀況</label><div id="pf-military-status" class="val"></div></div>
+                    <div class="def-item"><label>主要聯絡電話/手機</label><div id="pf-phone" class="val"></div></div>
+                    <div class="def-item"><label>實習服務學校</label><div id="pf-internship-school" class="val"></div></div>
+                    <div class="def-item" style="grid-column: 1 / -1;"><label>電子郵件信箱</label><div id="pf-email" class="val"></div></div>
+                    <div class="def-item" style="grid-column: 1 / -1;"><label>通訊地址</label><div id="pf-mailing-address" class="val"></div></div>
+                    <div class="def-item" style="grid-column: 1 / -1;"><label>戶籍地址</label><div id="pf-residence-address" class="val"></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 中等學校師資職前教育課程修畢證明書 -->
+              <div class="preview-block">
+                <div class="preview-block-title">
+                  <span>中等學校師資職前教育課程修畢證明書</span>
+                  <span id="pf-preservice-status-badge" class="p-badge"></span>
+                </div>
+                <div class="preview-block-body">
+                  <div class="def-grid">
+                    <div class="def-item"><label>師資培育修習學校</label><div id="pf-preservice-institution" class="val"></div></div>
+                    <div class="def-item"><label>修畢證明書字號</label><div id="pf-preservice-cert-no" class="val mono"></div></div>
+                    <div class="def-item"><label>修習任教學科/專長</label><div id="pf-preservice-subject" class="val"></div></div>
+                    <div class="def-item"><label>是否修畢特教三學分</label><div id="pf-preservice-special-ed" class="val"></div></div>
+                    <div class="def-item"><label>教育專業課程學分</label><div id="pf-preservice-prof-credits" class="val"></div></div>
+                    <div class="def-item"><label>教育專門課程學分</label><div id="pf-preservice-spec-credits" class="val"></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 學歷背景 -->
+              <div class="preview-block">
+                <div class="preview-block-title">
+                  <span>學歷背景</span>
+                </div>
+                <div style="overflow-x: auto;">
+                  <table style="width: 100%; border-collapse: collapse; margin: 0;">
+                    <thead>
+                      <tr>
+                        <th style="text-align: center; width: 60px;">序號</th>
+                        <th>學校名稱</th>
+                        <th>就讀科系/所</th>
+                        <th style="text-align: center;">學歷層級</th>
+                        <th style="text-align: center;">畢肄業狀況</th>
+                        <th style="text-align: center;">畢業/離校年月</th>
+                      </tr>
+                    </thead>
+                    <tbody id="pf-educations-tbody">
+                      <!-- 動態由 JavaScript 填入 -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- 合格教師證書 -->
+              <div class="preview-block">
+                <div class="preview-block-title">
+                  <span>合格教師證書</span>
+                </div>
+                <div style="overflow-x: auto;">
+                  <table style="width: 100%; border-collapse: collapse; margin: 0;">
+                    <thead>
+                      <tr>
+                        <th style="text-align: center; width: 60px;">序號</th>
+                        <th>科別名稱</th>
+                        <th>教師證書字號</th>
+                        <th style="text-align: center;">核發日期</th>
+                      </tr>
+                    </thead>
+                    <tbody id="pf-certificates-tbody">
+                      <!-- 動態由 JavaScript 填入 -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- 學校服務經歷 -->
+              <div class="preview-block">
+                <div class="preview-block-title">
+                  <span>學校服務經歷</span>
+                </div>
+                <div style="overflow-x: auto;">
+                  <table style="width: 100%; border-collapse: collapse; margin: 0;">
+                    <thead>
+                      <tr>
+                        <th style="text-align: center; width: 60px;">序號</th>
+                        <th>服務學校</th>
+                        <th style="text-align: center;">職稱</th>
+                        <th style="text-align: center;">服務起始日</th>
+                        <th style="text-align: center;">服務終止日</th>
+                      </tr>
+                    </thead>
+                    <tbody id="pf-experiences-tbody">
+                      <!-- 動態由 JavaScript 填入 -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 區塊二：歷次甄選應考紀錄表 -->
+          <div class="content-section">
+            <div class="content-section-header">
+              <div class="section-title-wrap">
+                <div class="section-icon">2</div>
+                <div>
+                  <h2 class="section-title">二、歷次甄選應考紀錄表</h2>
+                  <p class="section-subtitle">完整記錄該考生歷次報名場次、准考證號碼、繳費狀態與初複試成績及結果。</p>
+                </div>
+              </div>
+            </div>
+
+            <div style="overflow-x: auto;">
+              <table style="width: 100%; border-collapse: collapse; margin: 0; min-width: 1020px;">
+                <thead>
+                  <tr>
+                    <th style="text-align: center; width: 56px;">序號</th>
+                    <th>甄選場次名稱</th>
+                    <th style="text-align: center;">報考科別</th>
+                    <th style="text-align: center;">准考證號碼</th>
+                    <th style="text-align: center;">繳費狀態</th>
+                    <th style="text-align: center;">初試成績</th>
+                    <th style="text-align: center;">初試結果</th>
+                    <th style="text-align: center;">複試應試資格</th>
+                    <th style="text-align: center;">複試成績</th>
+                    <th style="text-align: center;">複試結果</th>
+                    <th>備註</th>
+                  </tr>
+                </thead>
+                <tbody id="pf-exam-records-tbody">
+                  <!-- 動態由 JavaScript 填入 -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>{{ school_name }}教務處</p>
+    </footer>
+
+    <!-- 唯讀個人履歷腳本邏輯 -->
+    <script src="{{ url_for('static', filename='js/candidate_profile.js') }}"></script>
+  </body>
+</html>
