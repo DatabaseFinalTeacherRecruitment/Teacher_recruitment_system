@@ -139,6 +139,33 @@ def test_session_management(client, admin_headers):
     assert "11601" in sessions and sessions["11591"]["application_count"] >= 5
 
 
+def test_exam_type_sets_eligibility_and_name(client, admin_headers):
+    """甄選類型依計畫書 1.1.2 換算成三個資格勾選，並補進場次名稱。"""
+    A = admin_headers
+    base = {"inquiry_start_at": "2027-07-01T08:00:00", "inquiry_end_at": "2027-09-30T17:00:00",
+            "registration_start_at": "2027-07-10T09:00:00", "registration_end_at": "2027-07-20T17:00:00",
+            "prelim_exam_date": "2027-07-25", "secondary_exam_date": "2027-08-01"}
+    r = client.post("/admin/sessions", headers=A, json={
+        **base, "session_id": "11603", "session_name": "116學年度代理代課教師甄選",
+        "exam_type": "代理代課第二招", "require_teaching_cert": True})  # 類型優先於個別勾選
+    assert r.status_code == 201, r.text
+    s = r.json()
+    assert s["session_name"] == "116學年度代理代課教師甄選（代理代課第二招）"
+    assert (s["require_teaching_cert"], s["require_cte"], s["require_bachelor"]) == (False, True, True)
+    assert "exam_type" not in s
+    # 名稱已含類型就不重複補
+    r = client.post("/admin/sessions", headers=A, json={
+        **base, "session_id": "11604", "session_name": "116學年度正式教師甄選", "exam_type": "正式教師"})
+    assert r.json()["session_name"] == "116學年度正式教師甄選"
+    assert r.json()["require_teaching_cert"] is True
+    # 修改類型：重設勾選，並補在原名稱後面
+    s = client.patch("/admin/sessions/11603", headers=A, json={"exam_type": "代理代課第三招以上"}).json()
+    assert (s["require_teaching_cert"], s["require_cte"], s["require_bachelor"]) == (False, False, True)
+    assert s["session_name"].endswith("（代理代課第三招以上）")
+    assert client.post("/admin/sessions", headers=A, json={
+        **base, "session_id": "11605", "session_name": "x", "exam_type": "博士後"}).status_code == 422
+
+
 def test_concurrent_profile_updates_are_serialized(test_dsn, new_candidate):
     """多個交易同時更正同一考生個資：版本號不重複，事件時間嚴格遞增。"""
     cid, _ = new_candidate()

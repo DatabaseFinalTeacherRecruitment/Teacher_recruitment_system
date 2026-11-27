@@ -99,7 +99,7 @@ await fetch("http://127.0.0.1:8000/me/applications", {
 
 | 方法 | 網址 | 功能 |
 |---|---|---|
-| GET / POST | `/admin/sessions` | 所有場次（含報名統計）／建立場次 |
+| GET / POST | `/admin/sessions` | 所有場次（含報名統計）／建立場次 ；可傳 `exam_type`（正式教師／兼任教師／代理代課第一招／第二招／第三招以上），自動設定資格勾選並補進名稱 |
 | GET / PATCH | `/admin/sessions/{sid}` | 場次詳細（含各科員額、門檻、統計）／修改 |
 | PUT / DELETE | `/admin/sessions/{sid}/subjects/{subject_id}` | 設定招考科別的員額與門檻／移除 |
 | GET | `/admin/sessions/{sid}/applications?subject_id=&is_paid=&eligibility_status=` | 報名名單，含依報名當下履歷判斷的 `eligibility_status`（符合／待複核）與原因 |
@@ -139,6 +139,7 @@ backend/
 - **學經歷修改**：舊列 `deleted_at = T`，同一交易新增 `created_at = T` 的新列；刪除只設 `deleted_at`。
 - **事件時間 T**：`GREATEST(目前時間, 該考生前一事件 + 1 微秒)`，保證嚴格遞增。
 - **報名**：同一把列鎖內檢查報名期間、科別、同場限報一科，記錄當下最新 `profile_version` 與 `applied_at = T`。
+- **甄選類型**：計畫書 1.1.2 依類型規定資格。類型不另存欄位，建立或修改場次時傳 `exam_type`，後端換算成 `require_teaching_cert`／`require_cte`／`require_bachelor`，並在名稱後補「（類型）」（名稱已含類型則不補）。正式、兼任、代理第一招：教師證書；代理第二招：師資職前教育證明；代理第三招以上：大學畢業。
 - **報考資格**：計畫書寫「結果及資格由試務人員核定」，所以資格不符**不擋報名**，標為「待複核」；管理端以報名當下的學經歷判斷，試務人員再決定是否繳費、配發准考證。
 - **初試／複試結果**：計畫書寫結果「不假定由分數及門檻唯一決定」，所以門檻只產生建議；結果由試務人員核定（可與建議不同），一鍵採用建議時不覆蓋已人工核定的結果。
 - **大頭照**：照片屬於個資，換照片＝新增一個個資版本，新檔存於 `data/photos/uploads/`（不上傳 GitHub），舊檔保留給已報名場次的快照。

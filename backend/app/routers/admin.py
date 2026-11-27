@@ -35,6 +35,13 @@ def _session(cur, session_id: str, lock: bool = False) -> dict:
     return s
 
 
+def _typed_name(name: str, exam_type: str) -> str:
+    named = rules.name_with_type(name, exam_type)
+    if len(named) > 100:
+        raise HTTPException(400, "場次名稱加上甄選類型後超過 100 字，請縮短名稱")
+    return named
+
+
 # ---------------- 場次 ----------------
 @router.get("/sessions", summary="所有場次（含各場報名統計）")
 def list_sessions(conn: psycopg.Connection = Depends(get_conn)):
@@ -53,6 +60,10 @@ def list_sessions(conn: psycopg.Connection = Depends(get_conn)):
 @router.post("/sessions", status_code=201, summary="建立甄選場次")
 def create_session(body: schemas.SessionCreate, conn: psycopg.Connection = Depends(get_conn)):
     data = body.model_dump()
+    exam_type = data.pop("exam_type")
+    if exam_type:
+        data.update(rules.EXAM_TYPES[exam_type])
+        data["session_name"] = _typed_name(data["session_name"], exam_type)
     cols = list(data)
     with conn.cursor() as cur:
         cur.execute(
@@ -86,10 +97,14 @@ def get_session(session_id: str, conn: psycopg.Connection = Depends(get_conn)):
 @router.patch("/sessions/{session_id}", summary="修改場次設定（只傳要改的欄位）")
 def update_session(session_id: str, body: schemas.SessionUpdate, conn: psycopg.Connection = Depends(get_conn)):
     data = body.model_dump(exclude_unset=True)
-    if not data:
+    exam_type = data.pop("exam_type", None)
+    if not data and not exam_type:
         raise HTTPException(400, "沒有要修改的欄位")
     with conn.cursor() as cur:
-        _session(cur, session_id, lock=True)
+        s = _session(cur, session_id, lock=True)
+        if exam_type:
+            data.update(rules.EXAM_TYPES[exam_type])  # 類型優先於個別勾選
+            data["session_name"] = _typed_name(data.get("session_name") or s["session_name"], exam_type)
         sets = ", ".join(f"{c} = %s" for c in data)
         cur.execute(f"UPDATE exam_session SET {sets} WHERE session_id = %s RETURNING *",
                     [*data.values(), session_id])

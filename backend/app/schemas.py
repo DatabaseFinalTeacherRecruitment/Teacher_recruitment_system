@@ -161,12 +161,19 @@ class SessionBase(BaseModel):
     fee: int = Field(default=0, ge=0)
 
 
+ExamType = Literal["正式教師", "兼任教師", "代理代課第一招", "代理代課第二招", "代理代課第三招以上"]
+_EXAM_TYPE = Field(default=None, description="甄選類型（選填）：有填時依計畫書規則自動設定三個資格勾選，"
+                                             "並把類型補進場次名稱；類型本身不另存欄位")
+
+
 class SessionCreate(SessionBase):
+    exam_type: Optional[ExamType] = _EXAM_TYPE
     session_id: str = _SESSION
 
 
 class SessionUpdate(BaseModel):
     """只需傳要修改的欄位。"""
+    exam_type: Optional[ExamType] = _EXAM_TYPE
     session_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     inquiry_start_at: Optional[datetime] = None
     inquiry_end_at: Optional[datetime] = None

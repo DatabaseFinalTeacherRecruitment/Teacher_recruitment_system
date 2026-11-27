@@ -17,6 +17,21 @@ MSG_CTE = "本場次須具備該科修畢師資職前教育證明"
 MSG_BACHELOR = "本場次須大學以上畢業"
 
 
+# 計畫書 1.1.2：甄選類型決定報考資格。類型不另存欄位，只換算成三個資格勾選，並寫進場次名稱。
+EXAM_TYPES: dict[str, dict[str, bool]] = {
+    "正式教師": {"require_teaching_cert": True, "require_cte": False, "require_bachelor": True},
+    "兼任教師": {"require_teaching_cert": True, "require_cte": False, "require_bachelor": True},
+    "代理代課第一招": {"require_teaching_cert": True, "require_cte": False, "require_bachelor": True},
+    "代理代課第二招": {"require_teaching_cert": False, "require_cte": True, "require_bachelor": True},
+    "代理代課第三招以上": {"require_teaching_cert": False, "require_cte": False, "require_bachelor": True},
+}
+
+
+def name_with_type(name: str, exam_type: str) -> str:
+    """場次名稱沒提到類型時，在後面補上「（類型）」。"""
+    return name if exam_type in name else f"{name}（{exam_type}）"
+
+
 def is_published(flag: bool, open_at: datetime | None, now: datetime) -> bool:
     """公告開關打開，且已到開放查詢時間。"""
     return bool(flag) and open_at is not None and now >= open_at
