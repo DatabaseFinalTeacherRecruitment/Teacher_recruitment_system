@@ -56,7 +56,7 @@ await fetch("http://127.0.0.1:8000/me/applications", {
 
 | 狀態碼 | 意思 | 例子 |
 |---|---|---|
-| 400 | 不符合業務規則 | 不在報名期間、資格不符 |
+| 400 | 不符合業務規則 | 不在報名期間、本場未開此科 |
 | 401 | 未登入或登入過期 | 請重新登入 |
 | 403 | 角色不對 | 考生呼叫管理端 API |
 | 404 | 找不到 | 場次不存在 |
@@ -84,13 +84,14 @@ await fetch("http://127.0.0.1:8000/me/applications", {
 |---|---|---|
 | PUT | `/auth/candidate/password` | 改密碼 |
 | GET / PUT | `/me/profile` | 查看最新個資／更正個資（產生新版本，舊版保留） |
+| POST | `/me/photo` | 上傳大頭照（`multipart/form-data`，欄位 `file`，JPG／PNG，2 MB 內）；新增一個個資版本，舊照片保留 |
 | GET | `/me/profile/versions` | 所有個資版本 |
 | GET / POST | `/me/education`、`/me/cte`、`/me/certificates`、`/me/experience` | 學歷、師資職前教育證明、教師證書、服務經歷：列出有效資料／新增 |
 | PUT / DELETE | 同上加 `/{id}` | 修改（舊列失效、產生新列，**id 會變**）／刪除 |
 | GET | 同上加 `?include_history=true` | 連同已失效的歷史列 |
 | GET | `/me/resume` | 目前完整履歷（報名送出前預覽） |
-| GET | `/me/eligibility?session_id=&subject_id=` | 檢查是否符合報考資格 |
-| POST | `/me/applications` | 報名：`{session_id, subject_id, coi_declarations:[{stakeholder_name, relationship}], confirm:true}` |
+| GET | `/me/eligibility?session_id=&subject_id=` | 檢查報考資格：`status` 為「符合」或「待複核」（不符仍可報名） |
+| POST | `/me/applications` | 報名：`{session_id, subject_id, coi_declarations:[{stakeholder_name, relationship}], confirm:true}`；回傳 `eligibility_status`、`eligibility_problems` |
 | GET | `/me/applications` | 我的報名；准考證號碼與成績**只在公告後**才有值，否則為 `null` |
 | GET | `/me/applications/{id}` | 單筆報名＋報名當下鎖定的履歷 `resume_snapshot` |
 
@@ -101,13 +102,15 @@ await fetch("http://127.0.0.1:8000/me/applications", {
 | GET / POST | `/admin/sessions` | 所有場次（含報名統計）／建立場次 |
 | GET / PATCH | `/admin/sessions/{sid}` | 場次詳細（含各科員額、門檻、統計）／修改 |
 | PUT / DELETE | `/admin/sessions/{sid}/subjects/{subject_id}` | 設定招考科別的員額與門檻／移除 |
-| GET | `/admin/sessions/{sid}/applications?subject_id=&is_paid=` | 報名名單 |
+| GET | `/admin/sessions/{sid}/applications?subject_id=&is_paid=&eligibility_status=` | 報名名單，含依報名當下履歷判斷的 `eligibility_status`（符合／待複核）與原因 |
 | POST | `/admin/sessions/{sid}/payments` | 登錄繳費：`{candidate_ids:[...]}` 或 `{application_ids:[...]}` |
-| POST | `/admin/sessions/{sid}/tickets` | 報名截止後配發准考證（場次＋科別＋4 位流水號） |
+| POST | `/admin/sessions/{sid}/tickets` | 報名截止後配發准考證（場次＋科別＋4 位流水號）；可傳 `{application_ids:[...]}` 只配發給核定的報名 |
 | POST | `/admin/sessions/{sid}/publish` | 開放查詢：`{stage:"ticket"/"prelim"/"secondary", open:true, open_at?}` |
 | PUT | `/admin/sessions/{sid}/scores/prelim`、`.../scores/secondary` | 批次登分：`{items:[{ticket_number, score}]}` |
-| POST | `/admin/sessions/{sid}/prelim/decide` | 依初試門檻產生通過／未通過與複試資格 |
-| POST | `/admin/sessions/{sid}/secondary/decide` | 依複試門檻與員額產生正取／備取／未錄取 |
+| GET | `/admin/sessions/{sid}/prelim/suggest`、`.../secondary/suggest` | 依門檻（與員額）算出的**建議結果**與原因，不寫入 |
+| PUT | `/admin/sessions/{sid}/results/prelim` | **試務人員核定**初試結果：`{items:[{ticket_number, result:"通過"/"未通過", is_secondary_qualified?}]}` |
+| PUT | `/admin/sessions/{sid}/results/secondary` | **試務人員核定**複試結果：`{items:[{ticket_number, result:"正取"/"備取"/"未錄取"}]}` |
+| POST | `/admin/sessions/{sid}/prelim/decide`、`.../secondary/decide` | 一鍵採用建議；預設只填尚未核定者，`?overwrite=true` 才覆蓋 |
 | GET / PATCH | `/admin/applications/{id}` | 單筆報名詳細／人工修改成績、結果、備註 |
 | GET | `/admin/candidates/{candidate_id}` | 考生目前履歷、個資版本、報名紀錄 |
 | GET | `/admin/sessions/{sid}/export?format=json\|csv\|html` | 匯出報名當下的履歷；`html` 可直接列印 |
@@ -135,6 +138,9 @@ backend/
 - **個資更正**：鎖定 `candidate_account` 該考生列，交易內取 `MAX(version)+1` 新增一列。
 - **學經歷修改**：舊列 `deleted_at = T`，同一交易新增 `created_at = T` 的新列；刪除只設 `deleted_at`。
 - **事件時間 T**：`GREATEST(目前時間, 該考生前一事件 + 1 微秒)`，保證嚴格遞增。
-- **報名**：同一把列鎖內檢查報名期間、科別、同場限報一科、資格，記錄當下最新 `profile_version` 與 `applied_at = T`。
+- **報名**：同一把列鎖內檢查報名期間、科別、同場限報一科，記錄當下最新 `profile_version` 與 `applied_at = T`。
+- **報考資格**：計畫書寫「結果及資格由試務人員核定」，所以資格不符**不擋報名**，標為「待複核」；管理端以報名當下的學經歷判斷，試務人員再決定是否繳費、配發准考證。
+- **初試／複試結果**：計畫書寫結果「不假定由分數及門檻唯一決定」，所以門檻只產生建議；結果由試務人員核定（可與建議不同），一鍵採用建議時不覆蓋已人工核定的結果。
+- **大頭照**：照片屬於個資，換照片＝新增一個個資版本，新檔存於 `data/photos/uploads/`（不上傳 GitHub），舊檔保留給已報名場次的快照。
 - **還原報名當下履歷**：個資取 `profile_version`；學經歷取 `created_at <= t AND (deleted_at IS NULL OR t < deleted_at)`。
 - **公告**：考生端只有在開關為開、且已到開放時間時，才回傳准考證號碼與成績。

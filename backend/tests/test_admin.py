@@ -36,8 +36,11 @@ def test_full_exam_workflow(client, admin_headers, new_candidate, db):
     r = client.post("/admin/sessions/11591/tickets", headers=A).json()
     assert [t["ticket_number"] for t in r["tickets"]] == ["11591CH0001", "11591CH0002", "11591CH0003", "11591EN0001"]
     assert client.post("/admin/sessions/11591/tickets", headers=A).json()["assigned"] == 0
+    # 試務人員也可只配發給核定的報名；不存在或不符條件的列在 skipped
     client.post("/admin/sessions/11591/payments", headers=A, json={"application_ids": [c[3][2]]})
-    assert client.post("/admin/sessions/11591/tickets", headers=A).json()["tickets"][0]["ticket_number"] == "11591CH0004"
+    r = client.post("/admin/sessions/11591/tickets", headers=A, json={"application_ids": [c[3][2], 999999]}).json()
+    assert [t["ticket_number"] for t in r["tickets"]] == ["11591CH0004"]
+    assert r["skipped_application_ids"] == [999999]
     # 已有准考證者不可改成未繳費（資料表 CHECK）
     r = client.post("/admin/sessions/11591/payments", headers=A, json={"application_ids": [c[0][2]], "is_paid": False})
     assert r.status_code == 400
@@ -55,21 +58,39 @@ def test_full_exam_workflow(client, admin_headers, new_candidate, db):
         {"ticket_number": "11591CH9999", "score": 90}]}).json()
     assert r == {"updated": 4, "not_found": ["11591CH9999"]}
 
-    # 英文科未設門檻 → 不能產生結果；設定後才可以
-    assert client.post("/admin/sessions/11591/prelim/decide", headers=A).status_code == 400
-    client.put("/admin/sessions/11591/subjects/EN", headers=A,
-               json={"quota": 1, "prelim_threshold": 60, "secondary_threshold": 60})
-    r = client.post("/admin/sessions/11591/prelim/decide", headers=A).json()
-    assert r["by_subject"]["CH"] == {"通過": 2, "未通過": 2}
+    # 依門檻的「建議」只供參考，不寫入
+    s = {x["ticket_number"]: x for x in client.get("/admin/sessions/11591/prelim/suggest", headers=A).json()}
+    assert s["11591CH0001"]["suggested_result"] == "通過" and s["11591CH0003"]["suggested_result"] == "未通過"
+    assert s["11591CH0004"]["reason"] == "缺考或尚未登分"
+    assert s["11591EN0001"]["suggested_result"] is None and s["11591EN0001"]["reason"] == "尚未設定門檻"
+    assert all(x["current_result"] is None for x in s.values())
 
-    # 沒有複試資格者不能登複試成績
+    # 試務人員核定：CH0003 未達門檻，但核定為通過（計畫書：結果不由分數及門檻唯一決定）
+    r = client.put("/admin/sessions/11591/results/prelim", headers=A, json={"items": [
+        {"ticket_number": "11591CH0003", "result": "通過"}, {"ticket_number": "11591CH9999", "result": "通過"}]})
+    assert r.json() == {"updated": 1, "not_found": ["11591CH9999"]}
+
+    # 一鍵採用建議：只填尚未核定者，不覆蓋人工核定；未設門檻的科別略過並列出
+    r = client.post("/admin/sessions/11591/prelim/decide", headers=A).json()
+    assert r["by_subject"]["CH"] == {"通過": 2, "未通過": 1}
+    assert r["kept_manual"] == 1 and r["subjects_without_threshold"] == ["EN"]
+    rows = {a["ticket_number"]: a for a in client.get("/admin/sessions/11591/applications", headers=A).json()}
+    assert rows["11591CH0003"]["prelim_result"] == "通過" and rows["11591CH0003"]["is_secondary_qualified"]
+    assert rows["11591CH0004"]["prelim_result"] == "未通過" and not rows["11591CH0004"]["is_secondary_qualified"]
+
+    # 沒有複試資格者不能登複試成績、也不能核定複試結果
     r = client.put("/admin/sessions/11591/scores/secondary", headers=A,
-                   json={"items": [{"ticket_number": "11591CH0003", "score": 90}]})
-    assert r.status_code == 400
+                   json={"items": [{"ticket_number": "11591CH0004", "score": 90}]})
+    assert r.status_code == 400  # 資料表 CHECK：有複試成績者須具複試資格
+    r = client.put("/admin/sessions/11591/results/secondary", headers=A,
+                   json={"items": [{"ticket_number": "11591CH0004", "result": "正取"}]})
+    assert r.json()["not_found"] == ["11591CH0004"]
     client.put("/admin/sessions/11591/scores/secondary", headers=A, json={"items": [
         {"ticket_number": "11591CH0001", "score": 75}, {"ticket_number": "11591CH0002", "score": 72}]})
+    s = {x["ticket_number"]: x for x in client.get("/admin/sessions/11591/secondary/suggest", headers=A).json()}
+    assert s["11591CH0001"]["suggested_result"] == "正取" and s["11591CH0002"]["suggested_result"] == "備取"
     r = client.post("/admin/sessions/11591/secondary/decide", headers=A).json()
-    assert r["by_subject"]["CH"] == {"正取": 1, "備取": 1}
+    assert r["by_subject"]["CH"] == {"正取": 1, "備取": 1, "未錄取": 1}
 
     # 人工備註
     r = client.patch(f"/admin/applications/{c[1][2]}", headers=A, json={"remarks": "備取第 1 名"})

@@ -5,6 +5,8 @@ from datetime import datetime
 
 from conftest import profile_payload
 
+CTE_CH = {"cert_number": "職前證字第001號", "program_school": "國立臺灣師範大學", "te_credits": 26,
+          "subject_id": "CH", "subject_credits": 40}
 CERT_CH = {"certificate_number": "中等教師證字第001號", "subject_id": "CH", "issue_date": "2020-08-01"}
 
 
@@ -103,26 +105,63 @@ def test_apply_rules(client, new_candidate):
     _, h = new_candidate()
     apply = lambda sid, subj: client.post("/me/applications", headers=h, json={  # noqa: E731
         "session_id": sid, "subject_id": subj, "confirm": True})
-    r = apply("11590", "CH")
-    assert r.status_code == 400 and "教師證書" in r.json()["detail"]
     client.post("/me/certificates", headers=h, json=CERT_CH)
-    assert apply("11590", "MA").status_code == 400  # 教師證科別不符
     assert apply("11590", "EN").status_code == 400  # 本場未開此科
     assert apply("11591", "CH").status_code == 400  # 報名已截止
-    assert apply("11592", "CH").status_code == 400  # 需師資職前教育證明
     r = apply("11590", "CH")
     assert r.status_code == 201, r.text
     assert r.json()["profile_version"] == 1
-    assert apply("11590", "CH").status_code == 409  # 同場限報一科
+    assert r.json()["eligibility_status"] == "符合" and r.json()["eligibility_problems"] == []
+    assert apply("11590", "MA").status_code == 409  # 同場限報一科
     r = client.post("/me/applications", headers=h, json={"session_id": "11592", "subject_id": "CH",
                                                            "confirm": False})
     assert r.status_code == 422
 
 
+def test_ineligible_can_apply_but_needs_review(client, new_candidate, admin_headers):
+    """計畫書：資格由試務人員核定 → 不符者仍可報名，標為「待複核」，以報名當下的履歷判斷。"""
+    cid, h = new_candidate()
+    r = client.post("/me/applications", headers=h, json={"session_id": "11592", "subject_id": "CH",
+                                                           "confirm": True})
+    assert r.status_code == 201, r.text
+    assert r.json()["eligibility_status"] == "待複核"
+    assert r.json()["eligibility_problems"] == ["本場次須具備該科修畢師資職前教育證明"]
+    # 報名後才補的證明，不會改變該次報名的資格判斷
+    client.post("/me/cte", headers=h, json=CTE_CH)
+    rows = client.get("/admin/sessions/11592/applications?eligibility_status=待複核",
+                      headers=admin_headers).json()
+    mine = [a for a in rows if a["candidate_id"] == cid]
+    assert len(mine) == 1 and mine[0]["eligibility_problems"] == ["本場次須具備該科修畢師資職前教育證明"]
+    detail = client.get(f"/admin/applications/{mine[0]['application_id']}", headers=admin_headers).json()
+    assert detail["eligibility_status"] == "待複核"
+    # 考生目前的資料已符合
+    assert client.get("/me/eligibility?session_id=11592&subject_id=CH", headers=h).json()["eligible"]
+
+
 def test_eligibility_endpoint(client, new_candidate):
     _, h = new_candidate()
     r = client.get("/me/eligibility?session_id=11590&subject_id=CH", headers=h).json()
-    assert r == {"eligible": False, "problems": ["本場次須持有該科教師證書"]}
+    assert r == {"eligible": False, "status": "待複核", "problems": ["本場次須持有該科教師證書"],
+                 "note": "不符合仍可報名，將由試務人員複核"}
+
+
+def test_photo_upload_creates_new_profile_version(client, new_candidate, tmp_path, monkeypatch):
+    from app.routers import candidate as cand
+    monkeypatch.setattr(cand, "UPLOAD_DIR", tmp_path)
+    cid, h = new_candidate()
+    jpg = b"\xff\xd8\xff\xe0" + b"0" * 100
+    r = client.post("/me/photo", headers=h, files={"file": ("me.jpg", jpg, "image/jpeg")})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p["version"] == 2 and p["photo_url"].startswith(f"photos/uploads/{cid}_")
+    assert (tmp_path / p["photo_url"].split("/")[-1]).read_bytes() == jpg
+    versions = client.get("/me/profile/versions", headers=h).json()
+    assert versions[0]["photo_url"] == "photos/test.jpg"  # 舊版照片保留
+    bad = client.post("/me/photo", headers=h, files={"file": ("x.gif", b"GIF89a....", "image/gif")})
+    assert bad.status_code == 400
+    big = client.post("/me/photo", headers=h, files={"file": ("x.jpg", b"\xff\xd8\xff" + b"0" * (2 * 1024 * 1024),
+                                                                "image/jpeg")})
+    assert big.status_code == 400
 
 
 def test_application_snapshot_is_frozen(client, new_candidate):

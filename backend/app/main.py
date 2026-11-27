@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 import psycopg
 from fastapi import FastAPI, Request
@@ -16,11 +15,9 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import errors
 
-from .config import settings
+from .config import PHOTO_DIR, settings
 from .db import create_pool
 from .routers import admin, auth, candidate, public
-
-PHOTO_DIR = Path(__file__).resolve().parents[2] / "data" / "photos"
 
 DESCRIPTION = """
 第 05 組期末專案「中學教師甄選系統」的後端 API。

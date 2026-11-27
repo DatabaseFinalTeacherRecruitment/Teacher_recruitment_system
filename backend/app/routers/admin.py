@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, Response
 
-from .. import history, schemas
+from .. import history, rules, schemas
 from ..db import db_now, get_conn
 from ..security import current_admin
 
@@ -140,17 +140,33 @@ def delete_quota(session_id: str, subject_id: str, conn: psycopg.Connection = De
 
 
 # ---------------- 報名名單 ----------------
-ADMIN_APP_SELECT = """
+_MISS = rules.missing_sql("a.candidate_id", "a.subject_id", "a.applied_at")  # 以報名當下的履歷檢查資格
+ADMIN_APP_SELECT = f"""
     SELECT a.*, sb.subject_name, p.last_name || p.first_name AS candidate_name,
-           p.email, p.phone_number
+           p.email, p.phone_number,
+           s.require_teaching_cert AND {_MISS['cert']} AS _no_cert,
+           s.require_cte AND {_MISS['cte']} AS _no_cte,
+           s.require_bachelor AND {_MISS['bachelor']} AS _no_bachelor
     FROM exam_application a
+    JOIN exam_session s ON s.session_id = a.session_id
     JOIN subject sb ON sb.subject_id = a.subject_id
     JOIN candidate_profile p ON p.candidate_id = a.candidate_id AND p.version = a.profile_version
 """
 
 
-@router.get("/sessions/{session_id}/applications", summary="報名名單（可依科別、繳費狀態篩選）")
+def _with_eligibility(a: dict) -> dict:
+    """把資格檢查結果整理成 eligibility_status（符合／待複核）與原因，供試務人員核定。"""
+    problems = [msg for key, msg in (("_no_cert", rules.MSG_CERT), ("_no_cte", rules.MSG_CTE),
+                                     ("_no_bachelor", rules.MSG_BACHELOR)) if a.pop(key)]
+    a["eligibility_status"] = rules.status_of(problems)
+    a["eligibility_problems"] = problems
+    return a
+
+
+@router.get("/sessions/{session_id}/applications",
+            summary="報名名單（含資格檢查：符合／待複核；可依科別、繳費、資格篩選）")
 def list_applications(session_id: str, subject_id: Optional[str] = None, is_paid: Optional[bool] = None,
+                      eligibility_status: Optional[Literal["符合", "待複核"]] = None,
                       conn: psycopg.Connection = Depends(get_conn)):
     sql = ADMIN_APP_SELECT + " WHERE a.session_id = %s"
     params: list = [session_id]
@@ -164,7 +180,10 @@ def list_applications(session_id: str, subject_id: Optional[str] = None, is_paid
     with conn.cursor() as cur:
         _session(cur, session_id)
         cur.execute(sql, params)
-        return cur.fetchall()
+        rows = [_with_eligibility(a) for a in cur.fetchall()]
+    if eligibility_status:
+        rows = [a for a in rows if a["eligibility_status"] == eligibility_status]
+    return rows
 
 
 @router.get("/applications/{application_id}", summary="單筆報名詳細（含報名當下履歷與利益衝突申報）")
@@ -181,6 +200,7 @@ def _application_detail(cur, application_id: int) -> dict | None:
     a = cur.fetchone()
     if not a:
         return None
+    _with_eligibility(a)
     cur.execute("SELECT stakeholder_name, relationship FROM application_coi_declaration "
                 "WHERE application_id = %s ORDER BY stakeholder_name", (application_id,))
     a["coi_declarations"] = cur.fetchall()
@@ -248,8 +268,14 @@ def mark_payments(session_id: str, body: schemas.PaymentIn, conn: psycopg.Connec
 
 
 @router.post("/sessions/{session_id}/tickets", summary="為已繳費、尚無准考證的考生配發准考證號碼")
-def assign_tickets(session_id: str, conn: psycopg.Connection = Depends(get_conn)):
-    """號碼 = 場次ID + 科別ID + 4 位流水號，各科依報名時間排序，接續已配發的最大號。"""
+def assign_tickets(session_id: str, body: Optional[schemas.TicketIn] = None,
+                   conn: psycopg.Connection = Depends(get_conn)):
+    """號碼 = 場次ID + 科別ID + 4 位流水號，各科依報名時間排序，接續已配發的最大號。
+
+    可傳 application_ids 只配發給試務人員核定的報名（例如排除資格待複核者）；
+    其中未繳費、已有號碼或不屬於本場次的，列在 skipped_application_ids。
+    """
+    ids = body.application_ids if body else None
     with conn.cursor() as cur:
         s = _session(cur, session_id, lock=True)  # 鎖場次，避免兩人同時配號
         if db_now(cur) <= s["registration_end_at"]:
@@ -264,15 +290,18 @@ def assign_tickets(session_id: str, conn: psycopg.Connection = Depends(get_conn)
                           COALESCE(b.last_no, 0)
                             + ROW_NUMBER() OVER (PARTITION BY a.subject_id ORDER BY a.applied_at, a.application_id) AS no
                    FROM exam_application a LEFT JOIN base b ON b.subject_id = a.subject_id
-                   WHERE a.session_id = %(s)s AND a.is_paid AND a.ticket_number IS NULL)
+                   WHERE a.session_id = %(s)s AND a.is_paid AND a.ticket_number IS NULL
+                     AND (%(ids)s::bigint[] IS NULL OR a.application_id = ANY(%(ids)s::bigint[])))
                UPDATE exam_application a
                SET ticket_number = %(s)s || t.subject_id || LPAD(t.no::text, 4, '0')
                FROM todo t WHERE a.application_id = t.application_id
                RETURNING a.application_id, a.candidate_id, a.subject_id, a.ticket_number""",
-            {"s": session_id},
+            {"s": session_id, "ids": ids},
         )
         rows = cur.fetchall()  # 流水號超過 9999 時，資料表的 CHECK 會擋下並回傳 400
-    return {"assigned": len(rows), "tickets": sorted(rows, key=lambda r: r["ticket_number"])}
+    done = {r["application_id"] for r in rows}
+    return {"assigned": len(rows), "tickets": sorted(rows, key=lambda r: r["ticket_number"]),
+            "skipped_application_ids": [i for i in (ids or []) if i not in done]}
 
 
 # ---------------- 登分 ----------------
@@ -311,59 +340,157 @@ def record_secondary(session_id: str, body: schemas.ScoresIn, conn: psycopg.Conn
         return _record_scores(cur, session_id, "secondary", body.items)
 
 
-# ---------------- 依門檻產生結果（試務人員可再人工修改）----------------
-@router.post("/sessions/{session_id}/prelim/decide",
-             summary="依各科初試門檻產生初試結果與複試資格")
-def decide_prelim(session_id: str, conn: psycopg.Connection = Depends(get_conn)):
+# ---------------- 初試／複試結果：試務人員核定 ----------------
+# 計畫書：「結果及資格由試務人員核定」，且「不假定由分數及門檻唯一決定」。
+# 因此：
+#   1. suggest：只依門檻（與員額）算出「建議結果」，不寫入資料庫，供試務人員參考。
+#   2. results：試務人員逐筆核定結果（主要流程），可以和建議不同。
+#   3. decide：試務人員也可一鍵「採用建議」；預設只填尚未核定的，不覆蓋已人工核定的結果。
+PRELIM_SUGGEST = """
+    SELECT a.application_id, a.ticket_number, a.candidate_id, a.subject_id,
+           a.prelim_score, q.prelim_threshold,
+           CASE WHEN q.prelim_threshold IS NULL THEN NULL
+                WHEN a.prelim_score >= q.prelim_threshold THEN '通過' ELSE '未通過' END AS suggested_result,
+           CASE WHEN q.prelim_threshold IS NULL THEN '尚未設定門檻'
+                WHEN a.prelim_score IS NULL THEN '缺考或尚未登分'
+                WHEN a.prelim_score >= q.prelim_threshold THEN '達門檻' ELSE '未達門檻' END AS reason,
+           a.prelim_result AS current_result, a.is_secondary_qualified
+    FROM exam_application a
+    JOIN session_subject_quota q ON q.session_id = a.session_id AND q.subject_id = a.subject_id
+    WHERE a.session_id = %(s)s AND a.ticket_number IS NOT NULL
+"""
+
+SECONDARY_SUGGEST = """
+    WITH ranked AS (
+        SELECT a.application_id, a.ticket_number, a.candidate_id, a.subject_id,
+               a.secondary_score, q.secondary_threshold, q.quota, a.secondary_result,
+               a.secondary_score >= q.secondary_threshold AS passed,
+               ROW_NUMBER() OVER (PARTITION BY a.subject_id
+                                  ORDER BY (a.secondary_score >= q.secondary_threshold) DESC NULLS LAST,
+                                           a.secondary_score DESC NULLS LAST, a.application_id) AS rk
+        FROM exam_application a
+        JOIN session_subject_quota q ON q.session_id = a.session_id AND q.subject_id = a.subject_id
+        WHERE a.session_id = %(s)s AND a.is_secondary_qualified)
+    SELECT application_id, ticket_number, candidate_id, subject_id, secondary_score, secondary_threshold, quota,
+           CASE WHEN secondary_threshold IS NULL THEN NULL
+                WHEN passed AND rk <= quota THEN '正取'
+                WHEN passed THEN '備取' ELSE '未錄取' END AS suggested_result,
+           CASE WHEN secondary_threshold IS NULL THEN '尚未設定門檻'
+                WHEN secondary_score IS NULL THEN '缺考或尚未登分'
+                WHEN passed AND rk <= quota THEN '達門檻且在員額內（第 ' || rk || ' 名）'
+                WHEN passed THEN '達門檻但超出員額（第 ' || rk || ' 名）' ELSE '未達門檻' END AS reason,
+           secondary_result AS current_result
+    FROM ranked
+"""
+
+
+def _suggestions(cur, session_id: str, stage: Literal["prelim", "secondary"]) -> list[dict]:
+    sql = PRELIM_SUGGEST if stage == "prelim" else SECONDARY_SUGGEST
+    cur.execute(sql + " ORDER BY subject_id, ticket_number", {"s": session_id})
+    return cur.fetchall()
+
+
+@router.get("/sessions/{session_id}/prelim/suggest",
+            summary="初試建議結果（依門檻計算，不寫入；供試務人員核定參考）")
+def suggest_prelim(session_id: str, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        _session(cur, session_id)
+        return _suggestions(cur, session_id, "prelim")
+
+
+@router.get("/sessions/{session_id}/secondary/suggest",
+            summary="複試建議結果（依門檻與員額排序計算，不寫入；供試務人員核定參考）")
+def suggest_secondary(session_id: str, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        _session(cur, session_id)
+        return _suggestions(cur, session_id, "secondary")
+
+
+def _key_where(it) -> tuple[str, object]:
+    if it.ticket_number is not None:
+        return "ticket_number = %s", it.ticket_number
+    return "application_id = %s", it.application_id
+
+
+@router.put("/sessions/{session_id}/results/prelim",
+            summary="試務人員核定初試結果與複試資格（可與門檻建議不同）")
+def set_prelim_results(session_id: str, body: schemas.PrelimResultsIn,
+                       conn: psycopg.Connection = Depends(get_conn)):
+    updated, missing = 0, []
     with conn.cursor() as cur:
         _session(cur, session_id, lock=True)
-        cur.execute("SELECT subject_id FROM session_subject_quota WHERE session_id = %s "
-                    "AND prelim_threshold IS NULL", (session_id,))
-        unset = [r["subject_id"] for r in cur.fetchall()]
-        if unset:
-            raise HTTPException(400, f"以下科別尚未設定初試門檻：{', '.join(unset)}")
-        cur.execute(
-            """UPDATE exam_application a
-               SET prelim_result = CASE WHEN a.prelim_score >= q.prelim_threshold THEN '通過' ELSE '未通過' END,
-                   is_secondary_qualified = COALESCE(a.prelim_score >= q.prelim_threshold, FALSE)
-               FROM session_subject_quota q
-               WHERE q.session_id = a.session_id AND q.subject_id = a.subject_id
-                 AND a.session_id = %s AND a.ticket_number IS NOT NULL
-               RETURNING a.subject_id, a.prelim_result""",
-            (session_id,),
-        )
-        return _summary(cur.fetchall(), "prelim_result")
+        for it in body.items:
+            where, key = _key_where(it)
+            qualified = it.is_secondary_qualified
+            if qualified is None:
+                qualified = it.result == "通過"
+            cur.execute(
+                f"UPDATE exam_application SET prelim_result = %s, is_secondary_qualified = %s "
+                f"WHERE session_id = %s AND {where} AND ticket_number IS NOT NULL",
+                (it.result, qualified, session_id, key),
+            )
+            if cur.rowcount == 1:
+                updated += 1
+            else:
+                missing.append(key)
+    return {"updated": updated, "not_found": missing}
+
+
+@router.put("/sessions/{session_id}/results/secondary",
+            summary="試務人員核定複試結果（正取／備取／未錄取；限具複試資格者）")
+def set_secondary_results(session_id: str, body: schemas.SecondaryResultsIn,
+                          conn: psycopg.Connection = Depends(get_conn)):
+    updated, missing = 0, []
+    with conn.cursor() as cur:
+        _session(cur, session_id, lock=True)
+        for it in body.items:
+            where, key = _key_where(it)
+            cur.execute(
+                f"UPDATE exam_application SET secondary_result = %s "
+                f"WHERE session_id = %s AND {where} AND is_secondary_qualified",
+                (it.result, session_id, key),
+            )
+            if cur.rowcount == 1:
+                updated += 1
+            else:
+                missing.append(key)
+    return {"updated": updated, "not_found": missing}
+
+
+def _apply_suggestions(cur, session_id: str, stage: Literal["prelim", "secondary"], overwrite: bool) -> dict:
+    _session(cur, session_id, lock=True)
+    rows = _suggestions(cur, session_id, stage)
+    no_threshold = sorted({r["subject_id"] for r in rows if r["suggested_result"] is None})
+    todo = [r for r in rows if r["suggested_result"] is not None
+            and (overwrite or r["current_result"] is None)]
+    for r in todo:
+        if stage == "prelim":
+            cur.execute("UPDATE exam_application SET prelim_result = %s, is_secondary_qualified = %s "
+                        "WHERE application_id = %s",
+                        (r["suggested_result"], r["suggested_result"] == "通過", r["application_id"]))
+        else:
+            cur.execute("UPDATE exam_application SET secondary_result = %s WHERE application_id = %s",
+                        (r["suggested_result"], r["application_id"]))
+    out = _summary([{"subject_id": r["subject_id"], "result": r["suggested_result"]} for r in todo], "result")
+    out["kept_manual"] = sum(1 for r in rows if r["suggested_result"] is not None
+                             and r["current_result"] is not None and not overwrite)
+    out["subjects_without_threshold"] = no_threshold
+    return out
+
+
+@router.post("/sessions/{session_id}/prelim/decide",
+             summary="採用初試建議結果（預設只填尚未核定者，不覆蓋人工核定）")
+def decide_prelim(session_id: str, overwrite: bool = False, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        return _apply_suggestions(cur, session_id, "prelim", overwrite)
 
 
 @router.post("/sessions/{session_id}/secondary/decide",
-             summary="依複試門檻與員額產生正取／備取／未錄取")
-def decide_secondary(session_id: str, conn: psycopg.Connection = Depends(get_conn)):
-    """各科：複試成績 >= 門檻者依分數高低排序，前 quota 名正取，其餘達門檻者備取，其他未錄取。"""
+             summary="採用複試建議結果（預設只填尚未核定者，不覆蓋人工核定）")
+def decide_secondary(session_id: str, overwrite: bool = False, conn: psycopg.Connection = Depends(get_conn)):
+    """建議規則：各科複試成績 >= 門檻者依分數高低排序，前 quota 名正取，其餘達門檻者備取，其他未錄取。"""
     with conn.cursor() as cur:
-        _session(cur, session_id, lock=True)
-        cur.execute("SELECT subject_id FROM session_subject_quota WHERE session_id = %s "
-                    "AND secondary_threshold IS NULL", (session_id,))
-        unset = [r["subject_id"] for r in cur.fetchall()]
-        if unset:
-            raise HTTPException(400, f"以下科別尚未設定複試門檻：{', '.join(unset)}")
-        cur.execute(
-            """WITH ranked AS (
-                   SELECT a.application_id, q.quota,
-                          a.secondary_score >= q.secondary_threshold AS passed,
-                          ROW_NUMBER() OVER (PARTITION BY a.subject_id
-                                             ORDER BY (a.secondary_score >= q.secondary_threshold) DESC NULLS LAST,
-                                                      a.secondary_score DESC NULLS LAST, a.application_id) AS rk
-                   FROM exam_application a
-                   JOIN session_subject_quota q ON q.session_id = a.session_id AND q.subject_id = a.subject_id
-                   WHERE a.session_id = %s AND a.is_secondary_qualified)
-               UPDATE exam_application a
-               SET secondary_result = CASE WHEN r.passed AND r.rk <= r.quota THEN '正取'
-                                           WHEN r.passed THEN '備取' ELSE '未錄取' END
-               FROM ranked r WHERE a.application_id = r.application_id
-               RETURNING a.subject_id, a.secondary_result""",
-            (session_id,),
-        )
-        return _summary(cur.fetchall(), "secondary_result")
+        return _apply_suggestions(cur, session_id, "secondary", overwrite)
 
 
 def _summary(rows: list[dict], col: str) -> dict:

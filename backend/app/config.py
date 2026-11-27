@@ -10,6 +10,8 @@ from dotenv import load_dotenv
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 REPO_DIR = BACKEND_DIR.parent
+PHOTO_DIR = REPO_DIR / "data" / "photos"          # 對應資料庫 photo_url 的 "photos/..."
+UPLOAD_DIR = PHOTO_DIR / "uploads"                # 考生上傳的新照片（不上傳 GitHub）
 load_dotenv(BACKEND_DIR / ".env")
 
 

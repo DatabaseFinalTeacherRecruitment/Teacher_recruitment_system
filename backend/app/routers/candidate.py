@@ -2,11 +2,12 @@
 # 注意：本檔不可加 `from __future__ import annotations`，
 # 否則 FastAPI 無法解析迴圈中動態指定的請求模型（Model）。
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from .. import history, schemas
+from ..config import UPLOAD_DIR
 from ..db import db_now, get_conn
-from ..rules import eligibility_problems, is_published
+from ..rules import eligibility_problems, is_published, status_of
 from ..security import current_candidate
 
 router = APIRouter(prefix="/me", tags=["考生"])
@@ -36,6 +37,46 @@ def update_profile(body: schemas.ProfileIn, cid: str = Depends(current_candidate
         history.lock_candidate(cur, cid)
         t = history.next_event_time(cur, cid)
         return history.insert_profile_version(cur, cid, body.model_dump(), t)
+
+
+MAX_PHOTO_BYTES = 2 * 1024 * 1024
+
+
+def _image_ext(data: bytes):
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    return None
+
+
+@router.post("/photo", summary="上傳大頭照（JPG／PNG，2 MB 內；新增一個個資版本，舊照片保留）")
+def upload_photo(file: UploadFile = File(...), cid: str = Depends(current_candidate),
+                 conn: psycopg.Connection = Depends(get_conn)):
+    """照片屬於個資（計畫書 1.1.1），換照片 = 更正個資：新增一版 photo_url 指向新檔，
+    舊版本與舊檔案保留，已報名場次的履歷快照仍顯示當時的照片。"""
+    data = file.file.read(MAX_PHOTO_BYTES + 1)
+    if len(data) > MAX_PHOTO_BYTES:
+        raise HTTPException(400, "照片不可超過 2 MB")
+    ext = _image_ext(data)
+    if ext is None:
+        raise HTTPException(400, "照片須為 JPG 或 PNG 格式")
+    with conn.cursor() as cur:
+        history.lock_candidate(cur, cid)
+        t = history.next_event_time(cur, cid)
+        p = history.latest_profile(cur, cid)
+        if p is None:
+            raise HTTPException(400, "請先填寫個人資料")
+        name = f"{cid}_{t:%Y%m%d%H%M%S%f}.{ext}"
+        fields = {f: p[f] for f in history.PROFILE_FIELDS}
+        fields["photo_url"] = f"photos/uploads/{name}"
+        new = history.insert_profile_version(cur, cid, fields, t)
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        ignore = UPLOAD_DIR / ".gitignore"
+        if not ignore.exists():
+            ignore.write_text("*\n", encoding="utf-8")
+        (UPLOAD_DIR / name).write_bytes(data)  # 寫檔失敗會拋例外，交易一併回滾
+        return new
 
 
 # ---------------- 四類學經歷（同一套規則）----------------
@@ -98,7 +139,8 @@ def check_eligibility(session_id: str, subject_id: str, cid: str = Depends(curre
     with conn.cursor() as cur:
         session = _get_session(cur, session_id)
         problems = eligibility_problems(cur, session, cid, subject_id)
-    return {"eligible": not problems, "problems": problems}
+    return {"eligible": not problems, "status": status_of(problems), "problems": problems,
+            "note": "不符合仍可報名，將由試務人員複核" if problems else ""}
 
 
 # ---------------- 報名 ----------------
@@ -127,9 +169,8 @@ def apply(body: schemas.ApplicationIn, cid: str = Depends(current_candidate),
                     (cid, body.session_id))
         if cur.fetchone():
             raise HTTPException(409, "同一場次限報一科，您已報名過本場次")
+        # 資格由試務人員核定（計畫書 1.1.4）：不符者仍可報名，標為「待複核」並提示考生
         problems = eligibility_problems(cur, s, cid, body.subject_id)
-        if problems:
-            raise HTTPException(400, "不符合報考資格：" + "；".join(problems))
         profile = history.latest_profile(cur, cid)
         if profile is None:
             raise HTTPException(400, "請先填寫個人資料")
@@ -152,6 +193,8 @@ def apply(body: schemas.ApplicationIn, cid: str = Depends(current_candidate),
             "profile_version": profile["version"],
             "applied_at": app["applied_at"],
             "fee": s["fee"],
+            "eligibility_status": status_of(problems),
+            "eligibility_problems": problems,
         }
 
 

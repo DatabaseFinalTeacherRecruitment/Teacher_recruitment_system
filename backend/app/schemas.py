@@ -215,6 +215,40 @@ class ScoresIn(BaseModel):
     items: list[ScoreItem] = Field(min_length=1)
 
 
+class _AppKey(BaseModel):
+    ticket_number: Optional[str] = Field(default=None, max_length=20)
+    application_id: Optional[int] = None
+
+    @model_validator(mode="after")
+    def _key(self):
+        if (self.ticket_number is None) == (self.application_id is None):
+            raise ValueError("ticket_number 與 application_id 須擇一提供")
+        return self
+
+
+class PrelimResultItem(_AppKey):
+    result: Optional[Literal["通過", "未通過"]] = Field(description="null 表示清除")
+    is_secondary_qualified: Optional[bool] = Field(
+        default=None, description="複試資格；不填時「通過」=有資格、其他=無資格")
+
+
+class SecondaryResultItem(_AppKey):
+    result: Optional[Literal["正取", "備取", "未錄取"]] = Field(description="null 表示清除")
+
+
+class PrelimResultsIn(BaseModel):
+    items: list[PrelimResultItem] = Field(min_length=1)
+
+
+class SecondaryResultsIn(BaseModel):
+    items: list[SecondaryResultItem] = Field(min_length=1)
+
+
+class TicketIn(BaseModel):
+    """試務人員核定要配發准考證的報名；不傳則配發給全部已繳費、尚未配發者。"""
+    application_ids: Optional[list[int]] = Field(default=None, min_length=1)
+
+
 class ApplicationAdminUpdate(BaseModel):
     """試務人員人工核定。只需傳要修改的欄位。"""
     prelim_score: Optional[Decimal] = Field(default=None, ge=0, le=100, decimal_places=2)
