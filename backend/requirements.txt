@@ -6,8 +6,8 @@ bcrypt==5.0.0
 PyJWT==2.15.1
 python-dotenv==1.2.4
 python-multipart==0.0.32
-reportlab==4.4.4        # 書面履歷表 PDF
-flask==3.1.2            # 前端網站（frontend_and_test_backend）
-# 測試用
+reportlab==4.4.4        # resume PDF
+flask==3.1.2            # frontend site (frontend_and_test_backend)
+# tests
 pytest==9.2.0
 httpx==0.28.1
