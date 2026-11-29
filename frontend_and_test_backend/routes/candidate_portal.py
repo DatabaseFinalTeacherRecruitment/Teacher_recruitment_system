@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify, redirect, render_template, request, session, url_for
 from routes.profile import get_candidate_profile_from_db
+from school_config import PAYMENT_ACCOUNT_NAME, PAYMENT_BANK_ACCOUNT, PAYMENT_BANK_NAME
 
 candidate_portal_bp = Blueprint("candidate_portal", __name__)
 
@@ -361,6 +362,62 @@ def get_candidate_applied_events():
 
     # return
     return jsonify({"ok": True, "error": "", "applied_events": applied_events}), 200
+
+
+### 測試
+def get_candidate_payment_info_from_db(event_code: str, user_id: str) -> dict:
+    """
+    從資料庫取得指定考生於該場次的報名費用與報名代號（待後端實作，目前為測試用假資料）
+
+    Args:
+        event_code: 場次代碼。
+        user_id: 考生 user_id。
+
+    Returns:
+        dict: 強制必須回傳固定格式的字典，包含以下鍵值：
+            - event_title (str): 場次名稱。
+            - fee (int): 報名費用（來自 Exam_Session.registration_fee）。
+            - application_id (str): 報名代號／匯款備註代號（來自 Exam_Application.application_id）。
+            查無該考生於此場次的報名紀錄時回傳空字典 {}。
+    """
+    print(f"查詢考生 #{user_id} 於場次 {event_code} 的繳費資訊")
+    mock_map = {
+        "11402": {
+            "event_title": "114學年度代理教師甄選（一招）",
+            "fee": 500,
+            "application_id": "1202",
+        },
+        "11301": {
+            "event_title": "113學年度第1次正式教師甄選",
+            "fee": 800,
+            "application_id": "569",
+        },
+    }
+    return mock_map.get(str(event_code), {})
+
+
+@candidate_portal_bp.route("/api/candidate/get-payment-info/<event_code>", methods=["GET"])
+def get_candidate_payment_info(event_code):
+    """取得考生指定已報名場次的繳費資訊（合併 school_config 固定專戶與資料庫報名費用／代號）。"""
+    # 確認身份
+    if session.get("role") != "candidate":
+        return jsonify({"ok": False, "error": "未授權存取", "data": {}}), 401
+
+    # 查詢資料庫
+    info = get_candidate_payment_info_from_db(event_code, session.get("user_id", ""))
+    if not info:
+        return jsonify({"ok": False, "error": f"查無場次代碼 {event_code} 的報名繳費資訊。", "data": {}}), 404
+
+    # 合併全校共用收款專戶設定
+    payment_data = {
+        "event_title": info.get("event_title", ""),
+        "bank_name": PAYMENT_BANK_NAME,
+        "bank_account": PAYMENT_BANK_ACCOUNT,
+        "account_name": PAYMENT_ACCOUNT_NAME,
+        "fee": info.get("fee", 0),
+        "application_id": str(info.get("application_id", "")),
+    }
+    return jsonify({"ok": True, "error": "", "data": payment_data}), 200
 
 
 ### 測試

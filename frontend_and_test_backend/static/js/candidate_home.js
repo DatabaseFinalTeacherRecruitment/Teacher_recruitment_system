@@ -78,7 +78,7 @@ async function loadOpenEvents() {
 function renderAppliedRows(tbody, list, emptyText) {
   if (!tbody) return;
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: #94a3b8; padding: 24px;">${emptyText}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align: center; color: #94a3b8; padding: 24px;">${emptyText}</td></tr>`;
     return;
   }
 
@@ -102,10 +102,50 @@ function renderAppliedRows(tbody, list, emptyText) {
           <td style="text-align: center; white-space: nowrap; ${mutedStyle(secondaryScore)}">${secondaryScore}</td>
           <td style="text-align: center; white-space: nowrap; ${mutedStyle(secondaryResult)}">${secondaryResult}</td>
           <td style="color: #475569;">${item.remarks || "—"}</td>
+          <td style="text-align: center; white-space: nowrap;">
+            <button type="button" class="btn btn-outline" style="font-size: 12.5px; padding: 6px 10px; white-space: nowrap;" onclick="openPaymentInfoModal('${item.event_code}')">查看繳費資訊</button>
+          </td>
         </tr>
       `;
     })
     .join("");
+}
+
+async function openPaymentInfoModal(eventCode) {
+  const modal = document.getElementById("payment-info-modal");
+  if (!modal) return;
+
+  const res = await fetch(`/api/candidate/get-payment-info/${encodeURIComponent(eventCode)}`);
+  const result = await res.json();
+  if (!result.ok) {
+    alert(result.error || "無法載入繳費資訊");
+    return;
+  }
+
+  const info = result.data || {};
+  document.getElementById("modal-payment-event-title").textContent = info.event_title || eventCode;
+  document.getElementById("modal-payment-bank-name").textContent = info.bank_name || "—";
+  document.getElementById("modal-payment-bank-account").textContent = info.bank_account || "—";
+  document.getElementById("modal-payment-account-name").textContent = info.account_name || "—";
+  document.getElementById("modal-payment-fee").textContent = `新臺幣 ${info.fee ?? 0} 元整`;
+  document.getElementById("modal-payment-code").textContent = info.application_id || "—";
+
+  modal.style.display = "flex";
+}
+
+function closePaymentInfoModal() {
+  const modal = document.getElementById("payment-info-modal");
+  if (modal) {
+    modal.style.display = "none";
+  }
+}
+
+function copyPaymentCode() {
+  const code = document.getElementById("modal-payment-code")?.textContent || "";
+  if (!code || code === "—") return;
+  navigator.clipboard?.writeText(code).then(() => {
+    alert(`已複製代號：${code}`);
+  });
 }
 
 // 取得「查看已報名的場次」並分別渲染「進行中的場次」與「過去的場次」
@@ -117,7 +157,7 @@ async function loadAppliedEvents() {
   const res = await fetch("/api/candidate/get-applied-events");
   const data = await res.json();
   if (!data.ok) {
-    const errRow = `<tr><td colspan="8" style="text-align: center; color: #b91c1c; padding: 24px;">${data.error || "無法載入已報名的場次"}</td></tr>`;
+    const errRow = `<tr><td colspan="9" style="text-align: center; color: #b91c1c; padding: 24px;">${data.error || "無法載入已報名的場次"}</td></tr>`;
     ongoingTbody.innerHTML = errRow;
     pastTbody.innerHTML = errRow;
     return;

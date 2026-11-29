@@ -58,46 +58,18 @@
             </div>
           </div>
 
-          <!-- 步驟二：繳費資訊與自我聲明 -->
+          <!-- 步驟二：報名費繳費聲明 -->
           <div class="section-card" style="margin-bottom: 0;">
             <div class="card-header">
               <div>
-                <h2>二、報名費匯款資訊與繳費聲明</h2>
+                <h2>二、報名費繳費聲明</h2>
               </div>
             </div>
 
-            <div class="payment-card">
-              <div class="payment-row">
-                <span class="payment-label">應繳報名費用</span>
-                <span class="payment-value" id="apply-fee" style="color: #0f766e; font-size: 16px;">—</span>
-              </div>
-              <div class="payment-row">
-                <span class="payment-label">收款銀行</span>
-                <span class="payment-value" id="apply-bank-name">—</span>
-              </div>
-              <div class="payment-row">
-                <span class="payment-label">試務專戶帳號</span>
-                <span class="payment-value" id="apply-bank-account" style="font-family: monospace;">—</span>
-              </div>
-              <div class="payment-row">
-                <span class="payment-label">戶名</span>
-                <span class="payment-value" id="apply-account-name">—</span>
-              </div>
-              <div style="margin-top: 8px;">
-                <div class="remark-highlight-box">
-                  <div>
-                    <span style="font-size: 12px; color: #64748b; display: block;">匯款備註代碼（場次代碼 + 科別代碼 + 身分證字號）：</span>
-                    <span class="remark-code" id="apply-remark-code">—</span>
-                  </div>
-                  <button type="button" class="btn btn-outline" style="font-size: 12.5px; padding: 6px 12px;" onclick="copyApplyRemark()">複製備註</button>
-                </div>
-              </div>
-            </div>
-
-            <label class="declaration-item" style="margin-top: 14px;">
+            <label class="declaration-item" style="margin-top: 0;">
               <input type="checkbox" id="check-payment-confirmed" required />
-              <div class="declaration-text">
-                <strong>本人聲明已完成繳費：</strong>本人已依上述帳號與匯款備註完成報名費轉帳，若經出納組查核未實際入帳，同意取消本次報名資格並註記。
+              <div class="declaration-text" style="color: #b91c1c;">
+                <strong style="color: #b91c1c;">本人聲明已完成繳費：</strong>本人聲明確認報名後依規則匯款完成報名費 <span id="apply-fee">—</span> 元的轉帳，若有報名卻未繳費的行為將被記錄於系統中。
               </div>
             </label>
           </div>
@@ -149,12 +121,12 @@
             <div id="conflict-rows-container" style="display: flex; flex-direction: column; gap: 10px;"></div>
           </div>
 
-          <!-- 步驟五：送出前履歷快照預覽 -->
+          <!-- 步驟五：報名鎖定履歷確認 -->
           <div class="section-card" style="margin-bottom: 0;">
             <div class="card-header">
               <div>
-                <h2>五、報名鎖定履歷預覽</h2>
-                <p>送出報名後，系統將鎖定以下當下個人履歷作為本場次審核依據；如需修改請先前往「維護個人履歷表」。</p>
+                <h2>五、報名鎖定履歷確認</h2>
+                <p>送出報名後，系統將鎖定您當下的個人履歷作為本場次審核依據；如需修改請先前往「維護個人履歷表」。</p>
               </div>
               <button
                 type="button"
@@ -166,14 +138,12 @@
               </button>
             </div>
 
-            <div class="readonly-prop-grid" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px;">
-              <div class="readonly-prop"><span class="readonly-label">姓名：</span><span class="readonly-val" id="prev-name">—</span></div>
-              <div class="readonly-prop"><span class="readonly-label">身分證字號：</span><span class="readonly-val" id="prev-id" style="font-family: monospace;">—</span></div>
-              <div class="readonly-prop"><span class="readonly-label">聯絡電話：</span><span class="readonly-val" id="prev-phone">—</span></div>
-              <div class="readonly-prop"><span class="readonly-label">電子郵件：</span><span class="readonly-val" id="prev-email">—</span></div>
-              <div class="readonly-prop" style="grid-column: 1 / -1;"><span class="readonly-label">最高學歷：</span><span class="readonly-val" id="prev-edu">—</span></div>
-              <div class="readonly-prop" style="grid-column: 1 / -1;"><span class="readonly-label">持有教師證書：</span><span class="readonly-val" id="prev-certs">—</span></div>
-            </div>
+            <label class="declaration-item" style="margin-top: 0;">
+              <input type="checkbox" id="check-resume-lock" required />
+              <div class="declaration-text">
+                我接受本次考試將使用現在的履歷資料作為正式報考履歷。
+              </div>
+            </label>
           </div>
 
           <div style="display: flex; justify-content: flex-end; gap: 10px;">
