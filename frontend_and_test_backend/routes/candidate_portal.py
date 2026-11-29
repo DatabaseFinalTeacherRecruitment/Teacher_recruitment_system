@@ -1,4 +1,6 @@
 from flask import Blueprint, jsonify, redirect, render_template, request, session, url_for
+
+import backend_bridge as bridge
 from routes.profile import get_candidate_profile_from_db
 
 candidate_portal_bp = Blueprint("candidate_portal", __name__)
@@ -59,10 +61,9 @@ def candidate_apply_page(event_code):
 # ==============================================================================
 
 
-### 測試
 def candidate_login_check_from_db(id_number: str, password: str) -> dict:
     """
-    驗證考生帳號密碼（待後端實作，目前為測試用假資料）
+    驗證考生帳號密碼（已串接資料庫，見 backend_bridge.py）
 
     Args:
         id_number: 考生身分證字號（登入帳號，自動轉大寫）。
@@ -75,22 +76,7 @@ def candidate_login_check_from_db(id_number: str, password: str) -> dict:
             - name (str): 驗證成功回傳考生姓名；失敗為 ""。
             - id_number (str): 驗證成功回傳身分證字號；失敗為 ""。
     """
-    print(f"考生嘗試登入：id_number={id_number}")
-    if (id_number in ("A223456789", "QWER")) and password == "qwer":
-        print(f"考生登入成功：{id_number}")
-        return {
-            "success": True,
-            "user_id": "1",
-            "name": "林雅婷",
-            "id_number": "A223456789",
-        }
-    print(f"考生登入失敗：{id_number}")
-    return {
-        "success": False,
-        "user_id": "",
-        "name": "",
-        "id_number": "",
-    }
+    return bridge.candidate_login(id_number, password)
 
 
 @candidate_portal_bp.route("/candidate_login", methods=["GET", "POST"])
@@ -148,10 +134,9 @@ def candidate_login():
     return render_template("candidate_login.html")
 
 
-### 測試
 def register_candidate_to_db(payload: dict) -> dict:
     """
-    將新註冊考生的帳號與初始履歷寫入資料庫（待後端實作，目前為測試用）
+    將新註冊考生的帳號與初始履歷寫入資料庫（已串接資料庫，見 backend_bridge.py）
 
     Args:
         payload: 包含 id_number、password、basic、pre_service_education、
@@ -164,24 +149,7 @@ def register_candidate_to_db(payload: dict) -> dict:
             - user_id (str): 新建考生的 user_id；失敗為 ""。
             - name (str): 考生姓名；失敗為 ""。
     """
-    id_number = payload.get("id_number", "")
-    full_name = f"{payload.get('basic', {}).get('last_name', '')}{payload.get('basic', {}).get('first_name', '')}"
-    print(f"註冊新考生至資料庫：id_number={id_number}, name={full_name}")
-
-    if id_number == "A223456789":
-        return {
-            "success": False,
-            "error": "此身分證字號已註冊，請直接登入。",
-            "user_id": "",
-            "name": "",
-        }
-
-    return {
-        "success": True,
-        "error": "",
-        "user_id": "1",
-        "name": full_name or "新註冊考生",
-    }
+    return bridge.register_candidate(payload)
 
 
 @candidate_portal_bp.route("/candidate_register", methods=["GET", "POST"])
@@ -247,10 +215,9 @@ def candidate_register():
 # ==============================================================================
 
 
-### 測試
 def get_open_events_for_candidate_from_db(user_id: str) -> list:
     """
-    從資料庫取得目前開放報名中之甄選場次與該考生是否已登記（待後端實作，目前為測試用假資料）
+    從資料庫取得目前開放報名中之甄選場次與該考生是否已登記（已串接資料庫，見 backend_bridge.py）
 
     Args:
         user_id: 考生 user_id。
@@ -260,35 +227,7 @@ def get_open_events_for_candidate_from_db(user_id: str) -> list:
             eligibility、fee、subjects、reg_start、reg_end、prelim_date、retest_date、
             has_applied；查無開放場次時回傳空列表 []。
     """
-    print(f"查詢考生 #{user_id} 可見的開放報名中甄選場次")
-    return [
-        {
-            "code": "11402",
-            "title": "114學年度代理教師甄選（一招）",
-            "type": "代理代課一招",
-            "eligibility": "持有該科教師證書者",
-            "fee": 500,
-            "subjects": {"國文科": 1, "化學科": 1, "數學科": 1},
-            "reg_start": "2026-11-25 09:00",
-            "reg_end": "2026-12-05 17:00",
-            "prelim_date": "2026-12-12",
-            "retest_date": "2026-12-19",
-            "has_applied": True,
-        },
-        {
-            "code": "11403",
-            "title": "114學年度代理教師甄選（二招）",
-            "type": "代理代課二招",
-            "eligibility": "修畢師資職前教育課程者",
-            "fee": 500,
-            "subjects": {"化學科": 1, "英文科": 2, "數學科": 1},
-            "reg_start": "2026-11-20 09:00",
-            "reg_end": "2026-12-20 17:00",
-            "prelim_date": "2026-12-26",
-            "retest_date": "2027-01-03",
-            "has_applied": False,
-        },
-    ]
+    return bridge.get_open_events_for_candidate(user_id)
 
 
 @candidate_portal_bp.route("/api/candidate/get-events", methods=["GET"])
@@ -305,10 +244,9 @@ def get_candidate_events():
     return jsonify({"ok": True, "error": "", "events": events}), 200
 
 
-### 測試
 def get_candidate_applied_events_from_db(user_id: str) -> list:
     """
-    從資料庫取得指定考生所有已報名的甄選場次、准考證與成績結果（待後端實作，目前為測試用假資料）
+    從資料庫取得指定考生所有已報名的甄選場次、准考證與成績結果（已串接資料庫，見 backend_bridge.py）
     後端應依各場次的開放查詢開關與時間，決定回傳實際數值或「尚未開放查詢」。
 
     Args:
@@ -320,33 +258,7 @@ def get_candidate_applied_events_from_db(user_id: str) -> list:
             secondary_result、remarks、is_ongoing（True 為進行中場次，False 為過去場次）；
             查無報名紀錄時回傳空列表 []。
     """
-    print(f"查詢考生 #{user_id} 所有已報名的甄選場次與成績結果")
-    return [
-        {
-            "event_code": "11402",
-            "event_title": "114學年度代理教師甄選（一招）",
-            "subject_name": "國文科",
-            "ticket_no": "11402CH001",
-            "prelim_score": "88.50",
-            "prelim_result": "錄取複試",
-            "secondary_score": "尚未開放查詢",
-            "secondary_result": "尚未開放查詢",
-            "remarks": "試教台風穩健",
-            "is_ongoing": True,
-        },
-        {
-            "event_code": "11301",
-            "event_title": "113學年度第1次正式教師甄選",
-            "subject_name": "國文科",
-            "ticket_no": "11301CH0001",
-            "prelim_score": "82.50",
-            "prelim_result": "通過",
-            "secondary_score": "88.00",
-            "secondary_result": "備取",
-            "remarks": "複試表現優良",
-            "is_ongoing": False,
-        },
-    ]
+    return bridge.get_candidate_applied_events(user_id)
 
 
 @candidate_portal_bp.route("/api/candidate/get-applied-events", methods=["GET"])
@@ -363,10 +275,9 @@ def get_candidate_applied_events():
     return jsonify({"ok": True, "error": "", "applied_events": applied_events}), 200
 
 
-### 測試
 def get_event_apply_info_from_db(event_code: str, user_id: str) -> dict:
     """
-    從資料庫取得指定場次的報名設定資訊與該考生目前履歷預覽（待後端實作，目前為測試用假資料）
+    從資料庫取得指定場次的報名設定資訊與該考生目前履歷預覽（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
@@ -376,41 +287,7 @@ def get_event_apply_info_from_db(event_code: str, user_id: str) -> dict:
         dict: 強制必須回傳固定格式的字典，包含 event（場次資訊、門檻布林值、招考科別、匯款資訊）
             與 profile（考生目前最新履歷供送出前預覽）；查無可報名場次時回傳空字典 {}。
     """
-    print(f"查詢考生 #{user_id} 欲報名場次 {event_code} 的報名設定與履歷預覽")
-    if str(event_code) not in ("11402", "11403"):
-        return {}
-
-    is_second = str(event_code) == "11403"
-    event = {
-        "code": str(event_code),
-        "title": "114學年度代理教師甄選（二招）" if is_second else "114學年度代理教師甄選（一招）",
-        "type": "代理代課二招" if is_second else "代理代課一招",
-        "fee": 500,
-        "require_teaching_cert": not is_second,
-        "require_cte": is_second,
-        "require_bachelor": True,
-        "bank_name": "臺灣銀行 (004) 臺大分行",
-        "bank_account": "012-345-67890123",
-        "account_name": "臺大高級中學試務專戶",
-        "subjects": (
-            [
-                {"code": "CM", "name": "化學科", "quota": 1},
-                {"code": "EN", "name": "英文科", "quota": 2},
-                {"code": "MA", "name": "數學科", "quota": 1},
-            ]
-            if is_second
-            else [
-                {"code": "CH", "name": "國文科", "quota": 1},
-                {"code": "CM", "name": "化學科", "quota": 1},
-                {"code": "MA", "name": "數學科", "quota": 1},
-            ]
-        ),
-    }
-
-    return {
-        "event": event,
-        "profile": get_candidate_profile_from_db(user_id),
-    }
+    return bridge.get_event_apply_info(event_code, user_id)
 
 
 @candidate_portal_bp.route("/api/candidate/get-event-apply/<event_code>", methods=["GET"])
@@ -429,11 +306,10 @@ def get_event_apply_info(event_code):
     return jsonify({"ok": True, "error": "", "data": info}), 200
 
 
-### 測試
 def submit_candidate_application_to_db(event_code: str, user_id: str, application_data: dict) -> dict:
     """
     將考生報名申請寫入資料庫（Exam_Application 與 Application_COI_Declaration），
-    並鎖定送出當下的個人履歷版本號（待後端實作，目前為測試用）
+    並鎖定送出當下的個人履歷版本號（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
@@ -446,12 +322,7 @@ def submit_candidate_application_to_db(event_code: str, user_id: str, applicatio
             - error (str): 失敗原因或錯誤訊息；成功時為空字串 ""。
             - application_id (str): 新建報名編號；失敗時為 ""。
     """
-    print(f"考生 #{user_id} 送出場次 {event_code} 報名申請：{application_data}")
-    return {
-        "success": True,
-        "error": "",
-        "application_id": f"APP{event_code}001",
-    }
+    return bridge.submit_application(event_code, user_id, application_data)
 
 
 @candidate_portal_bp.route("/api/candidate/submit-application/<event_code>", methods=["POST"])

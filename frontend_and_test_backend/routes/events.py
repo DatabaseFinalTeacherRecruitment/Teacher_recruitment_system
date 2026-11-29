@@ -1,5 +1,9 @@
+import io
 from datetime import datetime
-from flask import Blueprint, jsonify, redirect, render_template, request, session, url_for
+
+from flask import Blueprint, current_app, jsonify, redirect, render_template, request, send_file, session, url_for
+
+import backend_bridge as bridge
 
 events_bp = Blueprint("events", __name__)
 
@@ -8,71 +12,16 @@ events_bp = Blueprint("events", __name__)
 # GET 路由（頁面與資料查詢）
 # ==============================================================================
 
-### 測試
 def get_events_from_db() -> dict:
     """
-    從資料庫取得所有甄選場次的摘要列表（待後端實作，目前為測試用假資料）
+    從資料庫取得所有甄選場次的摘要列表（已串接資料庫，見 backend_bridge.py）
 
     Returns:
         dict: 以場次代碼（str）為鍵、場次摘要資訊字典為值的字典。
             每筆場次包含 title、type、subjects、reg_start、reg_end、
             prelim_date、retest_date 與 status 等欄位。
     """
-    print("查詢所有甄選場次摘要列表")
-    events = {
-        "11401": {
-            "title": "114學年度第1次正式教師甄選",
-            "type": "正式教師甄選",
-            "subjects": {"化學科": 1, "英文科": 1},
-            "reg_start": "2026-11-10 09:00",
-            "reg_end": "2026-11-20 17:00",
-            "prelim_date": "2026-11-28",
-            "retest_date": "2026-12-05",
-            "status": "開放查詢中",
-        },
-        "11402": {
-            "title": "114學年度代理教師甄選（一招）",
-            "type": "代理代課一招",
-            "subjects": {"國文科": 1, "化學科": 1, "數學科": 1},
-            "reg_start": "2026-11-25 09:00",
-            "reg_end": "2026-12-05 17:00",
-            "prelim_date": "2026-12-12",
-            "retest_date": "2026-12-19",
-            "status": "開放查詢中",
-        },
-        "11302": {
-            "title": "113學年度第2次代理代課教師甄選",
-            "type": "代理代課三招",
-            "subjects": {"國文科": 1, "地理科": 1},
-            "reg_start": "2024-07-10 09:00",
-            "reg_end": "2024-07-16 17:00",
-            "prelim_date": "2024-07-23",
-            "retest_date": "2024-07-29",
-            "status": "已結束查詢",
-        },
-        "11301": {
-            "title": "113學年度第1次正式教師甄選",
-            "type": "正式教師甄選",
-            "subjects": {"數學科": 2, "英文科": 1, "物理科": 1},
-            "reg_start": "2024-05-10 09:00",
-            "reg_end": "2024-05-20 17:00",
-            "prelim_date": "2024-05-28",
-            "retest_date": "2024-06-06",
-            "status": "已結束查詢",
-        },
-        "11201": {
-            "title": "112學年度第1次正式教師甄選",
-            "type": "正式教師甄選",
-            "subjects": {"生物科": 1, "歷史科": 1, "資訊科技科": 1},
-            "reg_start": "2023-05-12 09:00",
-            "reg_end": "2023-05-22 17:00",
-            "prelim_date": "2023-05-30",
-            "retest_date": "2023-06-08",
-            "status": "已結束查詢",
-        },
-    }
-
-    return events
+    return bridge.get_events()
 
 
 @events_bp.route("/api/admin/get-events", methods=["GET"])
@@ -117,10 +66,9 @@ def event_detail(event_code):
     return render_template("event.html", event_code=event_code)
 
 
-### 測試
 def get_event_detail_from_db(event_code: str) -> dict:
     """
-    從資料庫取得指定甄選場次的完整詳細資訊（待後端實作，目前為測試用假資料）
+    從資料庫取得指定甄選場次的完整詳細資訊（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
@@ -131,58 +79,7 @@ def get_event_detail_from_db(event_code: str) -> dict:
             即使查無資料也不可回傳 None，必須回傳相同結構但內容皆為空白／預設值的字典
             （其中 code 為 "" 代表查無此場次）。
     """
-    print(f"查詢 {event_code} 場次的詳細資料")
-
-    if event_code != "11402":
-        return {
-            "title": "",
-            "code": "",
-            "type": "",
-            "eligibility": "",
-            "fee": 0,
-            "status": "",
-            "subjects": [],
-            "dates": {
-                "inquiry_start": "",
-                "reg_start": "",
-                "reg_end": "",
-                "prelim_date": "",
-                "secondary_date": "",
-                "inquiry_end": "",
-            },
-            "announcements": {
-                "ticket_is_ready": {"open_at": "", "is_open": False},
-                "prelim_score_is_ready": {"open_at": "", "is_open": False},
-                "secondary_score_is_ready": {"open_at": "", "is_open": False},
-            },
-        }
-
-    return {
-        "title": "114學年度代理教師甄選（一招）",
-        "code": "11402",
-        "type": "代理代課教師甄選（一招）",
-        "eligibility": "持有該科教師證書者",
-        "fee": 500,
-        "status": "開放查詢中",
-        "subjects": [
-            {"code": "CH", "name": "國文科", "quota": 1},
-            {"code": "CM", "name": "化學科", "quota": 1},
-            {"code": "MA", "name": "數學科", "quota": 1},
-        ],
-        "dates": {
-            "inquiry_start": "2026-11-18T09:00",
-            "reg_start": "2026-11-25T09:00",
-            "reg_end": "2026-12-05T17:00",
-            "prelim_date": "2026-12-12T09:00",
-            "secondary_date": "2026-12-19T09:00",
-            "inquiry_end": "2026-12-31T17:00",
-        },
-        "announcements": {
-            "ticket_is_ready": {"open_at": "2026-12-08T10:00", "is_open": True},
-            "prelim_score_is_ready": {"open_at": "2026-12-15T12:00", "is_open": False},
-            "secondary_score_is_ready": {"open_at": "2026-12-22T16:00", "is_open": False},
-        },
-    }
+    return bridge.get_event_detail(event_code)
 
 
 @events_bp.route("/api/admin/get-event-detail/<event_code>", methods=["GET"])
@@ -225,10 +122,9 @@ def get_event_detail(event_code):
         return jsonify(return_json), 200
 
 
-### 測試
 def get_event_applicants_from_db(event_code: str) -> dict:
     """
-    從資料庫取得指定甄選場次的報名考生名單（待後端實作，目前為測試用假資料）
+    從資料庫取得指定甄選場次的報名考生名單（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
@@ -244,106 +140,7 @@ def get_event_applicants_from_db(event_code: str) -> dict:
               eligibility_status、conflict_declaration、note。
             即使查無資料也不可回傳 None，必須回傳 {"issued": [], "unissued": []}。
     """
-    print(f"查詢 {event_code} 場次的報名考生名單")
-
-    if event_code != "11402":
-        return {
-            "issued": [],
-            "unissued": [],
-        }
-
-    issued = [
-        {
-            "user_id": "1",
-            "ticket_no": "11402CH001",
-            "name": "林雅婷",
-            "id_number": "A223456789",
-            "subject_code": "CH",
-            "subject_name": "國文科",
-            "eligibility_status": "符合",
-            "conflict_declaration": "無",
-            "prelim_score": 88.5,
-            "prelim_result": "錄取複試",
-            "secondary_score": 91.0,
-            "secondary_result": "正取1",
-            "note": "試教台風穩健",
-        },
-        {
-            "user_id": "2",
-            "ticket_no": "11402CH002",
-            "name": "陳志明",
-            "id_number": "B123456780",
-            "subject_code": "CH",
-            "subject_name": "國文科",
-            "eligibility_status": "符合",
-            "conflict_declaration": "三親等內親屬任教本校（教務處）",
-            "prelim_score": 82.0,
-            "prelim_result": "錄取複試",
-            "secondary_score": 84.5,
-            "secondary_result": "備取1",
-            "note": "已依規定迴避命題與評審",
-        },
-        {
-            "user_id": "3",
-            "ticket_no": "11402CM001",
-            "name": "張家豪",
-            "id_number": "F128765432",
-            "subject_code": "CM",
-            "subject_name": "化學科",
-            "eligibility_status": "符合",
-            "conflict_declaration": "無",
-            "prelim_score": 79.5,
-            "prelim_result": "錄取複試",
-            "secondary_score": 86.0,
-            "secondary_result": "正取1",
-            "note": "",
-        },
-        {
-            "user_id": "4",
-            "ticket_no": "11402MA001",
-            "name": "王怡君",
-            "id_number": "H224567891",
-            "subject_code": "MA",
-            "subject_name": "數學科",
-            "eligibility_status": "待複核",
-            "conflict_declaration": "無",
-            "prelim_score": 71.0,
-            "prelim_result": "未錄取",
-            "secondary_score": None,
-            "secondary_result": "",
-            "note": "教師證書影本待補件",
-        },
-    ]
-
-    unissued = [
-        {
-            "user_id": "5",
-            "applicant_id": "APP11402005",
-            "name": "黃俊傑",
-            "id_number": "E125678901",
-            "subject_code": "CM",
-            "subject_name": "化學科",
-            "eligibility_status": "符合",
-            "conflict_declaration": "無",
-            "note": "待出納核對轉帳帳號後五碼",
-        },
-        {
-            "user_id": "6",
-            "applicant_id": "APP11402006",
-            "name": "劉佳穎",
-            "id_number": "N226789012",
-            "subject_code": "MA",
-            "subject_name": "數學科",
-            "eligibility_status": "符合",
-            "conflict_declaration": "無",
-            "note": "",
-        },
-    ]
-
-    return {
-        "issued": issued,
-        "unissued": unissued,
-    }
+    return bridge.get_event_applicants(event_code)
 
 
 @events_bp.route("/api/admin/get-event-applicants/<event_code>", methods=["GET"])
@@ -418,10 +215,9 @@ EXAM_TYPE_RULES = {
 }
 
 
-### 測試
 def create_event_to_db(event_data: dict) -> dict:
     """
-    將新建立的甄選場次（含 Exam_Session 與 Session_Subject_Quota）寫入資料庫（待後端實作，目前為測試用）
+    將新建立的甄選場次（含 Exam_Session 與 Session_Subject_Quota）寫入資料庫（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_data: 包含以下欄位的字典：
@@ -442,36 +238,7 @@ def create_event_to_db(event_data: dict) -> dict:
             - error (str): 失敗原因或錯誤訊息；成功時為空字串 ""。
             - events (dict): 資料庫目前最新的全體甄選場次摘要字典（即使新增失敗，仍須回傳資料庫現值供前端重繪）。
     """
-    print(f"新增甄選場次至資料庫：{event_data}")
-    events = get_events_from_db()
-    session_id = event_data["session_id"]
-
-    # if session_id in events:
-    if True:
-        return {
-            "success": False,
-            "error": f"場次代碼 {session_id} 已存在，請使用其他代碼。",
-            "events": events,
-        }
-
-    subjects_summary = {s["name"]: s["quota"] for s in event_data["subjects"]}
-    dates = event_data["dates"]
-    events[session_id] = {
-        "title": event_data["session_name"],
-        "type": event_data["exam_type_label"],
-        "subjects": subjects_summary,
-        "reg_start": f"{dates['reg_start']} 09:00",
-        "reg_end": f"{dates['reg_end']} 17:00",
-        "prelim_date": dates["prelim_date"],
-        "retest_date": dates["secondary_date"],
-        "status": "開放查詢中",
-    }
-
-    return {
-        "success": True,
-        "error": "",
-        "events": events,
-    }
+    return bridge.create_event(event_data)
 
 
 @events_bp.route("/api/admin/create-event", methods=["POST"])
@@ -584,10 +351,9 @@ def create_event():
         return jsonify(return_json), 500
 
 
-### 測試
 def update_event_schedule_to_db(event_code: str, key: str, time_value: str) -> dict:
     """
-    將指定甄選場次的單一試務期程日期時間更新至資料庫（待後端實作，目前為測試用）
+    將指定甄選場次的單一試務期程日期時間更新至資料庫（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
@@ -601,29 +367,7 @@ def update_event_schedule_to_db(event_code: str, key: str, time_value: str) -> d
             - key (str): 期程項目名稱。
             - time_value (str): 資料庫目前最新的日期時間字串（即使更新失敗，仍須回傳資料庫現值供前端覆蓋還原）。
     """
-    print(f"將場次 {event_code} 的項目：{key} 修改為新時間：{time_value}")
-
-    # 測試用失敗條件：若年份大於 2027 年，則拒絕修改並回傳此時此刻的時間
-    try:
-        year = int(time_value[:4])
-    except (ValueError, IndexError):
-        year = 0
-
-    if year >= 2027:
-        now_str = datetime.now().strftime("%Y-%m-%dT%H:%M")
-        return {
-            "success": False,
-            "error": "日期年份不可大於等於 2027 年，修改失敗。", # 為了測試錯誤能正常顯示用的
-            "key": key,
-            "time_value": now_str,
-        }
-
-    return {
-        "success": True,
-        "error": "",
-        "key": key,
-        "time_value": time_value,
-    }
+    return bridge.update_event_schedule(event_code, key, time_value)
 
 
 @events_bp.route("/api/admin/update-event-schedule/<event_code>", methods=["POST"])
@@ -680,10 +424,9 @@ def update_event_schedule(event_code):
         return jsonify(return_json), 500
 
 
-### 測試
 def update_event_ready_to_db(event_code: str, key: str, is_open: bool) -> dict:
     """
-    將指定甄選場次查詢項目的「資料已就緒」勾選狀態更新至資料庫（待後端實作，目前為測試用）
+    將指定甄選場次查詢項目的「資料已就緒」勾選狀態更新至資料庫（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
@@ -697,13 +440,7 @@ def update_event_ready_to_db(event_code: str, key: str, is_open: bool) -> dict:
             - key (str): 查詢項目名稱。
             - is_open (bool): 資料庫目前最新的就緒狀態（即使更新失敗，仍須回傳資料庫現值供前端覆蓋還原）。
     """
-    print(f"將場次 {event_code} 的項目：{key} 修改為 {is_open}")
-    return {
-        "success": True,
-        "error": "",
-        "key": key,
-        "is_open": is_open,
-    }
+    return bridge.update_event_ready(event_code, key, is_open)
 
 
 @events_bp.route("/api/admin/update-event-ready/<event_code>", methods=["POST"])
@@ -760,10 +497,9 @@ def update_event_ready(event_code):
         return jsonify(return_json), 500
 
 
-### 測試
 def update_prelim_scores_to_db(event_code: str, prelim_scores: dict) -> dict:
     """
-    將指定甄選場次全體已配發准考證考生的初試分數更新至資料庫，並連動清空初試與複試結果（待後端實作，目前為測試用）
+    將指定甄選場次全體已配發准考證考生的初試分數更新至資料庫，並連動清空初試與複試結果（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
@@ -778,17 +514,7 @@ def update_prelim_scores_to_db(event_code: str, prelim_scores: dict) -> dict:
             - secondary_results (dict): 資料庫目前最新的「准考證號: 複試結果」字典（連動清空後的值）。
             即使更新失敗，仍須回傳上述所有欄位的資料庫現值供前端覆蓋還原。
     """
-    print(f"將場次 {event_code} 的初試分數更新為：{prelim_scores}")
-    print(f"將場次 {event_code} 的初試結果清空")
-    print(f"將場次 {event_code} 的複試結果清空")
-    empty_results = {ticket_no: "" for ticket_no in prelim_scores}
-    return {
-        "success": True,
-        "error": "",
-        "prelim_scores": prelim_scores,
-        "prelim_results": empty_results,
-        "secondary_results": empty_results,
-    }
+    return bridge.update_prelim_scores(event_code, prelim_scores)
 
 
 @events_bp.route("/api/admin/update-prelim-scores/<event_code>", methods=["POST"])
@@ -845,10 +571,9 @@ def update_prelim_scores(event_code):
         return jsonify(return_json), 500
 
 
-### 測試
 def update_prelim_results_to_db(event_code: str, prelim_results: dict) -> dict:
     """
-    將指定甄選場次全體已配發准考證考生的初試結果更新至資料庫（待後端實作，目前為測試用）
+    將指定甄選場次全體已配發准考證考生的初試結果更新至資料庫（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
@@ -860,12 +585,7 @@ def update_prelim_results_to_db(event_code: str, prelim_results: dict) -> dict:
             - error (str): 失敗原因或錯誤訊息；成功時為空字串 ""。
             - prelim_results (dict): 資料庫目前最新的「准考證號: 初試結果」字典（即使更新失敗，仍須回傳資料庫現值供前端覆蓋還原）。
     """
-    print(f"將場次 {event_code} 的初試結果更新為：{prelim_results}")
-    return {
-        "success": True,
-        "error": "",
-        "prelim_results": prelim_results,
-    }
+    return bridge.update_prelim_results(event_code, prelim_results)
 
 
 @events_bp.route("/api/admin/update-prelim-results/<event_code>", methods=["POST"])
@@ -916,10 +636,9 @@ def update_prelim_results(event_code):
         return jsonify(return_json), 500
 
 
-### 測試
 def update_secondary_scores_to_db(event_code: str, secondary_scores: dict) -> dict:
     """
-    將指定甄選場次全體已配發准考證考生的複試分數更新至資料庫，並連動清空複試結果（待後端實作，目前為測試用）
+    將指定甄選場次全體已配發准考證考生的複試分數更新至資料庫，並連動清空複試結果（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
@@ -933,15 +652,7 @@ def update_secondary_scores_to_db(event_code: str, secondary_scores: dict) -> di
             - secondary_results (dict): 資料庫目前最新的「准考證號: 複試結果」字典（連動清空後的值）。
             即使更新失敗，仍須回傳上述所有欄位的資料庫現值供前端覆蓋還原。
     """
-    print(f"將場次 {event_code} 的複試分數更新為：{secondary_scores}")
-    print(f"將場次 {event_code} 的複試結果清空")
-    empty_results = {ticket_no: "" for ticket_no in secondary_scores}
-    return {
-        "success": True,
-        "error": "",
-        "secondary_scores": secondary_scores,
-        "secondary_results": empty_results,
-    }
+    return bridge.update_secondary_scores(event_code, secondary_scores)
 
 
 @events_bp.route("/api/admin/update-secondary-scores/<event_code>", methods=["POST"])
@@ -995,10 +706,9 @@ def update_secondary_scores(event_code):
         return jsonify(return_json), 500
 
 
-### 測試
 def update_secondary_results_to_db(event_code: str, secondary_results: dict) -> dict:
     """
-    將指定甄選場次全體已配發准考證考生的複試結果更新至資料庫（待後端實作，目前為測試用）
+    將指定甄選場次全體已配發准考證考生的複試結果更新至資料庫（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
@@ -1010,12 +720,7 @@ def update_secondary_results_to_db(event_code: str, secondary_results: dict) -> 
             - error (str): 失敗原因或錯誤訊息；成功時為空字串 ""。
             - secondary_results (dict): 資料庫目前最新的「准考證號: 複試結果」字典（即使更新失敗，仍須回傳資料庫現值供前端覆蓋還原）。
     """
-    print(f"將場次 {event_code} 的複試結果更新為：{secondary_results}")
-    return {
-        "success": True,
-        "error": "",
-        "secondary_results": secondary_results,
-    }
+    return bridge.update_secondary_results(event_code, secondary_results)
 
 
 @events_bp.route("/api/admin/update-secondary-results/<event_code>", methods=["POST"])
@@ -1066,10 +771,9 @@ def update_secondary_results(event_code):
         return jsonify(return_json), 500
 
 
-### 測試
 def update_event_notes_to_db(event_code: str, notes: dict) -> dict:
     """
-    將指定甄選場次考生的備註內容更新至資料庫（待後端實作，目前為測試用）
+    將指定甄選場次考生的備註內容更新至資料庫（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
@@ -1081,12 +785,7 @@ def update_event_notes_to_db(event_code: str, notes: dict) -> dict:
             - error (str): 失敗原因或錯誤訊息；成功時為空字串 ""。
             - notes (dict): 資料庫目前最新的「識別代碼: 備註內容」字典（即使更新失敗，仍須回傳資料庫現值供前端覆蓋還原）。
     """
-    print(f"將場次 {event_code} 的考生備註更新為：{notes}")
-    return {
-        "success": True,
-        "error": "",
-        "notes": notes,
-    }
+    return bridge.update_event_notes(event_code, notes)
 
 
 @events_bp.route("/api/admin/update-event-notes/<event_code>", methods=["POST"])
@@ -1137,11 +836,10 @@ def update_event_notes(event_code):
         return jsonify(return_json), 500
 
 
-### 測試
 def issue_tickets_to_db(event_code: str, applicants: list) -> dict:
     """
     為指定甄選場次中已勾選的尚未配發准考證考生配發准考證並寫入資料庫，
-    完成後重新查詢資料庫取得最新的「已配發」與「尚未配發」考生名單（待後端實作，目前為測試用）
+    完成後重新查詢資料庫取得最新的「已配發」與「尚未配發」考生名單（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
@@ -1155,45 +853,7 @@ def issue_tickets_to_db(event_code: str, applicants: list) -> dict:
             - unissued (list[dict]): 資料庫目前最新的尚未配發准考證考生列表。
             即使配發失敗，仍須回傳資料庫現有的 issued 與 unissued 名單供前端同步重繪。
     """
-    print(f"為場次 {event_code} 的考生 {applicants} 配發准考證並寫入資料庫")
-
-    # 模擬寫入資料庫後，重新向資料庫查詢最新的已配發與尚未配發名單
-    current = get_event_applicants_from_db(event_code)
-    issued = list(current["issued"])
-    remaining_unissued = []
-    target_set = set(str(x) for x in applicants)
-
-    for cand in current["unissued"]:
-        if str(cand.get("applicant_id")) in target_set:
-            subj = cand.get("subject_code", "XX")
-            existing_same_subj = sum(1 for item in issued if item.get("subject_code") == subj)
-            ticket_no = f"{event_code}{subj}{existing_same_subj + 1:03d}"
-            issued.append(
-                {
-                    "user_id": cand["user_id"],
-                    "ticket_no": ticket_no,
-                    "name": cand["name"],
-                    "id_number": cand["id_number"],
-                    "subject_code": subj,
-                    "subject_name": cand["subject_name"],
-                    "eligibility_status": cand["eligibility_status"],
-                    "conflict_declaration": cand["conflict_declaration"],
-                    "prelim_score": None,
-                    "prelim_result": "",
-                    "secondary_score": None,
-                    "secondary_result": "",
-                    "note": cand.get("note", ""),
-                }
-            )
-        else:
-            remaining_unissued.append(cand)
-
-    return {
-        "success": True,
-        "error": "",
-        "issued": issued,
-        "unissued": remaining_unissued,
-    }
+    return bridge.issue_tickets(event_code, applicants)
 
 
 @events_bp.route("/api/admin/issue-tickets/<event_code>", methods=["POST"])
@@ -1249,10 +909,9 @@ def issue_tickets(event_code):
         return jsonify(return_json), 500
 
 
-### 測試
 def export_resumes_from_db(targets: list[dict]):
     """
-    依指定目標清單從資料庫撈取考生履歷並匯出書面履歷表（待後端實作，目前為測試用）
+    依指定目標清單從資料庫撈取考生履歷並匯出書面履歷表（已串接資料庫，見 backend_bridge.py）
 
     Args:
         targets: 字典列表，每筆強制包含以下兩個鍵：
@@ -1261,30 +920,21 @@ def export_resumes_from_db(targets: list[dict]):
               若指定場次代碼則代表匯出該考生於該場次送出報名當下的「鎖定履歷快照」。
 
     Returns:
-        待後續設計：預計回傳 PDF / Blob 檔案資料流。
+        bytes: 書面履歷表 PDF（每位考生一頁起）。查無資料時拋出 bridge.BridgeError。
     """
-    print(f"批次匯出履歷表（共 {len(targets)} 筆）：{targets}")
-    for item in targets:
-        user_id = item.get("id")
-        event_code = item.get("event")
-        if event_code is None:
-            print(f"  - 考生 ID={user_id}：event=None → 撈取最新個人履歷")
-        else:
-            print(f"  - 考生 ID={user_id}：event={event_code} → 撈取場次鎖定履歷快照")
+    return bridge.export_resumes_pdf(targets, current_app.config.get("SCHOOL_NAME", ""))
 
 
-### 測試
 @events_bp.route("/api/admin/export-resumes", methods=["POST"])
 def export_resumes():
     """
     統一匯出書面履歷表（同時支援全體考生頁單筆下載最新履歷，與場次詳情頁批次匯出鎖定履歷快照）
-    ### 還沒有實作匯出 PDF / Blob 檔案的功能
 
     Request JSON:
         targets: [{"id": "1", "event": None}, ...] 或 [{"id": "1", "event": "11402"}, ...]。
 
     Returns:
-        目前暫時回傳 JSON（包含 ok、error 與 exported），待後續改為回傳 PDF / Blob 檔案。
+        成功回傳 PDF 檔案（application/pdf）；失敗回傳 JSON（包含 ok、error 與 exported）。
     """
     # 確認身份
     if session.get("role") != "admin":
@@ -1303,8 +953,16 @@ def export_resumes():
         return jsonify(return_json), 400
 
     # 對伺服器進行查詢匯出
-    export_resumes_from_db(targets)
+    try:
+        pdf_bytes = export_resumes_from_db(targets)
+    except bridge.BridgeError as e:
+        return jsonify({"ok": False, "error": str(e), "exported": []}), 404
 
     # return
-    return_json = {"ok": True, "error": "", "exported": targets}
-    return jsonify(return_json), 200
+    if len(targets) == 1:
+        t = targets[0]
+        filename = f"履歷表_{t['id']}{'_' + str(t['event']) if t.get('event') else ''}.pdf"
+    else:
+        filename = f"履歷表_{targets[0].get('event') or '最新'}_{len(targets)}人.pdf"
+    return send_file(io.BytesIO(pdf_bytes), mimetype="application/pdf", as_attachment=True,
+                     download_name=filename)

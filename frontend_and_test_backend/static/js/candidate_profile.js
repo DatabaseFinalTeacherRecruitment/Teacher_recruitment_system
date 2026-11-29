@@ -27,10 +27,7 @@ async function exportCurrentProfileResume() {
       ],
     }),
   });
-  const data = await res.json();
-  if (!data.ok) {
-    alert(data.error || "匯出履歷表失敗");
-  }
+  await downloadPdfResponse(res, "匯出履歷表失敗");
 }
 
 function setText(id, value) {
@@ -284,3 +281,31 @@ async function loadCandidateProfile() {
 document.addEventListener("DOMContentLoaded", () => {
   loadCandidateProfile();
 });
+
+// 下載後端回傳的 PDF 履歷表；失敗時後端回傳 JSON 錯誤訊息
+async function downloadPdfResponse(res, fallbackError) {
+  const type = res.headers.get("Content-Type") || "";
+  if (!res.ok || !type.includes("pdf")) {
+    let msg = fallbackError;
+    try {
+      const data = await res.json();
+      msg = data.error || msg;
+    } catch (e) {
+      /* 非 JSON 回應時使用預設訊息 */
+    }
+    alert(msg);
+    return;
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get("Content-Disposition") || "";
+  const m = cd.match(/filename\*=UTF-8''([^;]+)/i) || cd.match(/filename="?([^";]+)"?/i);
+  const name = m ? decodeURIComponent(m[1]) : "履歷表.pdf";
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

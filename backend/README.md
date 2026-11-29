@@ -21,6 +21,27 @@ copy .env.example .env        # 再打開 .env 填入自己的 PostgreSQL 密碼
 
 打開 **http://127.0.0.1:8000/docs**：所有 API 的互動式說明，可直接在網頁上試用。
 
+### 啟動完整系統（前端網站 + 資料庫）
+
+前端組員的 Flask 網站（`frontend_and_test_backend/`）已經串接資料庫：原本「待後端實作」的函式都改成呼叫
+`frontend_and_test_backend/backend_bridge.py`，它直接使用本資料夾的後端程式，所以**不需要另外開 FastAPI**。
+裝好上面的套件、設定好 `.env` 後，開兩個終端機（都在 `backend` 資料夾）：
+
+```powershell
+.venv\Scripts\python ..rontend_and_test_backenddmin_app.py       # 試務管理端 http://127.0.0.1:5000
+```
+
+```powershell
+.venv\Scripts\python ..rontend_and_test_backend\candidate_app.py   # 考生端     http://127.0.0.1:5001
+```
+
+測試帳號與密碼在 `data/test_credentials/`。目前資料中沒有「正在報名中」的場次，示範報名時請先在試務端建立一個報名期間包含今天的場次。
+
+前端畫面文字與資料庫值的對照（以前端為主，由 `backend_bridge.py` 轉換）：
+初試「錄取複試／未錄取」= 資料庫「通過／未通過」；複試「正取1、備取2」= 資料庫「正取／備取」＋依同科複試成績排出的名次；
+科別「國文科」= 資料庫「國文」；學歷「高中職」= 資料庫「高中」（「副學士」資料庫不支援，會提示錯誤）。
+在場次頁勾選尚未配發的考生並配發准考證時，系統會先把他們登錄為已繳費，再配發 4 位流水號。
+
 跑自動測試（會另外建立 `teacher_selection_test`，不碰正式資料）：
 
 ```powershell
@@ -113,7 +134,8 @@ await fetch("http://127.0.0.1:8000/me/applications", {
 | POST | `/admin/sessions/{sid}/prelim/decide`、`.../secondary/decide` | 一鍵採用建議；預設只填尚未核定者，`?overwrite=true` 才覆蓋 |
 | GET / PATCH | `/admin/applications/{id}` | 單筆報名詳細／人工修改成績、結果、備註 |
 | GET | `/admin/candidates/{candidate_id}` | 考生目前履歷、個資版本、報名紀錄 |
-| GET | `/admin/sessions/{sid}/export?format=json\|csv\|html` | 匯出報名當下的履歷；`html` 可直接列印 |
+| GET | `/admin/sessions/{sid}/export?format=json\|csv\|html\|pdf` | 匯出報名當下的履歷；`html` 可直接列印；`pdf` 為書面履歷表（每人一頁起，含照片、簽名欄） |
+| POST | `/admin/resumes/pdf` | 指定考生匯出 PDF：`{targets:[{candidate_id, session_id?}]}`；不填場次 = 最新履歷，填場次 = 報名當下鎖定的履歷 |
 
 ## 四、程式結構
 
@@ -127,10 +149,14 @@ backend/
 │  ├─ schemas.py     請求欄位格式與驗證
 │  ├─ history.py     個資版本、學經歷有效期間、列鎖、事件時間、履歷還原
 │  ├─ rules.py       報考資格、公告開放判斷
+│  ├─ pdf.py         書面履歷表 PDF（reportlab，內嵌中文字型）
 │  └─ routers/       auth / public / candidate / admin
 ├─ scripts/setup_db.py   建資料庫並執行組員的匯入腳本
 ├─ sql/extras.sql        額外索引（不改 database/schema.sql）
-└─ tests/                自動測試
+└─ tests/                自動測試（test_frontend.py 走完前端網站的完整流程）
+
+frontend_and_test_backend/backend_bridge.py   前端網站 ↔ 後端程式與資料庫的橋接層
+scripts/01_generate_timestamps.py             幫 CSV 產生合理的時間欄位（已執行過，結果在 data/*.csv）
 ```
 
 ## 五、計畫書規則如何實作

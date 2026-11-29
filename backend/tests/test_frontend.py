@@ -1,0 +1,208 @@
+"""前端（Flask）+ backend_bridge + 資料庫 的完整流程測試（使用獨立的測試資料庫）。
+
+模擬真人操作：管理者建場次 → 考生註冊、登入、報名 → 考生改履歷 → 管理者配發准考證、
+登分、核定結果、寫備註、開放查詢 → 考生查成績 → 匯出 PDF → 科別管理。
+"""
+from __future__ import annotations
+
+import base64
+import sys
+from datetime import timedelta
+from pathlib import Path
+
+import psycopg
+import pytest
+
+from tests.conftest import ADMIN, make_tw_id
+
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend_and_test_backend"
+sys.path.insert(0, str(FRONTEND))
+
+import backend_bridge as bridge  # noqa: E402
+
+# 1x1 PNG
+PNG = base64.b64encode(bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c6300010000000500010d0a2db40000000049454e44ae426082"
+)).decode()
+
+
+@pytest.fixture(scope="module")
+def apps(test_dsn, tmp_path_factory, monkeypatch_module):
+    from app.db import create_pool
+    bridge._pool = create_pool(test_dsn, "Asia/Taipei")
+    data_dir = tmp_path_factory.mktemp("data")   # 上傳的照片寫到暫存資料夾，不碰 data/photos
+    monkeypatch_module.setattr(bridge, "DATA_DIR", data_dir)
+    monkeypatch_module.setattr(bridge, "UPLOAD_DIR", data_dir / "photos" / "uploads")
+    import admin_app
+    import candidate_app
+    from routes import profile
+    monkeypatch_module.setattr(profile, "IMAGE_DIR", str(data_dir))
+    admin_app.app.config["TESTING"] = candidate_app.app.config["TESTING"] = True
+    yield admin_app.app.test_client(), candidate_app.app.test_client(), test_dsn
+    bridge._pool.close()
+    bridge._pool = None
+
+
+@pytest.fixture(scope="module")
+def monkeypatch_module():
+    mp = pytest.MonkeyPatch()
+    yield mp
+    mp.undo()
+
+
+def iso(t):
+    return t.strftime("%Y-%m-%dT%H:%M")
+
+
+def test_full_flow(apps):
+    admin, cand, dsn = apps
+    with psycopg.connect(dsn) as conn:
+        now = conn.execute("SELECT LOCALTIMESTAMP(0)").fetchone()[0]
+    d = timedelta(days=1)
+
+    # ---- 管理者登入、建立場次 ----
+    assert admin.post("/admin_login", json={"username": ADMIN[0], "password": "wrong"}).status_code == 401
+    assert admin.post("/admin_login", json={"username": ADMIN[0], "password": ADMIN[1]}).json["ok"]
+    event = {
+        "session_id": "11593", "session_name": "測試前端代理教師甄選", "exam_type": "sub_3", "fee": 800,
+        "subjects": [{"code": "CH", "name": "國文科", "quota": 1}],
+        "dates": {"inquiry_start": iso(now - 2 * d), "reg_start": iso(now - d), "reg_end": iso(now + d),
+                  "prelim_date": iso(now + 3 * d), "secondary_date": iso(now + 5 * d),
+                  "inquiry_end": iso(now + 30 * d)},
+        "announcements": {"ticket_is_ready": {"open_at": iso(now - d), "is_open": False},
+                          "prelim_score_is_ready": {"open_at": iso(now - d), "is_open": False},
+                          "secondary_score_is_ready": {"open_at": iso(now - d), "is_open": False}},
+    }
+    r = admin.post("/api/admin/create-event", json=event).json
+    assert r["ok"], r
+    assert r["events"]["11593"]["type"] == "代理代課三招"
+    assert r["events"]["11593"]["subjects"] == {"國文科": 1}
+    bad = dict(event, session_id="11594", dates=dict(event["dates"], reg_end=iso(now - 2 * d)))
+    r = admin.post("/api/admin/create-event", json=bad).json
+    assert not r["ok"]
+    detail = admin.get("/api/admin/get-event-detail/11593").json["event"]
+    assert detail["eligibility"] == "大學以上畢業者" and detail["fee"] == 800
+
+    # ---- 考生註冊（含照片、學歷）、登入 ----
+    cid = make_tw_id("F", "2", "5550001")
+    reg = {
+        "id_number": cid, "password": "Passw0rd!", "photo_data": f"data:image/png;base64,{PNG}",
+        "basic": {"last_name": "林", "first_name": "測試", "gender": "女", "birth_date": "1998-02-03",
+                  "military_status": "免役", "phone": "0912000111", "email": "t@example.com",
+                  "mailing_address": "臺北市大安區羅斯福路四段1號", "residence_address": "臺北市大安區羅斯福路四段1號",
+                  "internship_school": "臺北市立第一女子高級中學"},
+        "pre_service_education": {"institution": "", "certificate_no": "", "subject_code": ""},
+        "educations": [{"school": "國立臺灣大學", "department": "中國文學系", "degree": "學士", "status": "畢業",
+                        "graduation_ym": "202006"}],
+        "certificates": [], "experiences": [],
+    }
+    r = cand.post("/candidate_register", json=reg)
+    assert r.json["ok"], r.json
+    assert cand.post("/candidate_register", json=reg).json["error"] == "此身分證字號已註冊"
+    assert cand.post("/candidate_login", json={"id_number": cid, "password": "x"}).status_code == 401
+    assert cand.post("/candidate_login", json={"id_number": cid.lower(), "password": "Passw0rd!"}).json["ok"]
+    assert cand.get(f"/api/profile/{cid}/photo").status_code == 200
+
+    # ---- 報名 ----
+    events = cand.get("/api/candidate/get-events").json["events"]
+    assert "11593" in [e["code"] for e in events]
+    info = cand.get("/api/candidate/get-event-apply/11593").json["data"]
+    assert info["event"]["subjects"][0]["code"] == "CH" and info["profile"]["basic"]["full_name"] == "林測試"
+    r = cand.post("/api/candidate/submit-application/11593", json={
+        "subject_code": "CH", "payment_confirmed": True, "eligibility_confirmed": True,
+        "conflicts": [{"name": "王老師", "relation": "表姊", "department": "教務處"}]}).json
+    assert r["ok"], r
+    r = cand.post("/api/candidate/submit-application/11593", json={
+        "subject_code": "CH", "payment_confirmed": True, "eligibility_confirmed": True}).json
+    assert not r["ok"] and "已報名" in r["error"]
+
+    # ---- 報名後改履歷：產生新版本，鎖定履歷不變 ----
+    profile = cand.get(f"/api/profile/{cid}").json["profile"]
+    edit = {"basic": dict(profile["basic"], phone="0988777666"),
+            "pre_service_education": profile["pre_service_education"],
+            "educations": profile["educations"] + [{"school": "國立臺灣師範大學", "department": "國文學系",
+                                                    "degree": "碩士", "status": "在學", "graduation_ym": ""}],
+            "certificates": [], "experiences": [{"school": "臺北市立建國高級中學", "title": "代理教師",
+                                                 "start_date": "2024-08-01", "end_date": ""}]}
+    r = cand.post(f"/api/profile/{cid}/update", json=edit).json
+    assert r["ok"], r
+    assert r["updated"]["basic"]["phone"] == "0988777666"
+    assert r["updated"]["experiences"][0]["end_date"] == "至今"
+    locked = cand.get(f"/api/11593/locked_profile/{cid}").json["profile"]
+    assert locked["basic"]["phone"] == "0912000111" and len(locked["educations"]) == 1
+    assert locked["experiences"] == [] and locked["locked_profile_version"] == 1
+    bad_edit = dict(edit, educations=[{"school": "某專科", "department": "x", "degree": "副學士",
+                                       "status": "畢業", "graduation_ym": "201806"}])
+    assert "副學士" in cand.post(f"/api/profile/{cid}/update", json=bad_edit).json["error"]
+
+    # ---- 管理端：名單、配發准考證 ----
+    lst = admin.get("/api/admin/get-event-applicants/11593").json
+    assert lst["issued"] == [] and len(lst["unissued"]) == 1
+    app_row = lst["unissued"][0]
+    assert app_row["conflict_declaration"] == "王老師（表姊（教務處））"
+    assert app_row["eligibility_status"] == "符合"
+    r = admin.post("/api/admin/issue-tickets/11593", json={"applicants": [app_row["applicant_id"]]}).json
+    assert not r["ok"] and "尚未截止" in r["error"]
+    r = admin.post("/api/admin/update-event-schedule/11593",
+                   json={"key": "reg_end", "time": iso(now - d - timedelta(hours=1))}).json
+    assert not r["ok"] and r["time_value"] == iso(now + d)   # 早於報名開始：資料庫 CHECK 擋下並還原
+    r = admin.post("/api/admin/update-event-schedule/11593",
+                   json={"key": "reg_end", "time": iso(now - timedelta(minutes=1))}).json
+    assert r["ok"], r
+    r = admin.post("/api/admin/issue-tickets/11593", json={"applicants": [app_row["applicant_id"]]}).json
+    assert r["ok"], r
+    ticket = r["issued"][0]["ticket_no"]
+    assert ticket == "11593CH0001"
+
+    # ---- 登分與核定（前端文字：錄取複試、正取1）----
+    r = admin.post("/api/admin/update-prelim-scores/11593", json={ticket: 88.5}).json
+    assert r["ok"] and r["prelim_scores"][ticket] == 88.5
+    r = admin.post("/api/admin/update-secondary-scores/11593", json={ticket: 90}).json
+    assert not r["ok"] and "複試資格" in r["error"]
+    assert admin.post("/api/admin/update-prelim-results/11593", json={ticket: "錄取複試"}).json["ok"]
+    assert admin.post("/api/admin/update-secondary-scores/11593", json={ticket: 91}).json["ok"]
+    r = admin.post("/api/admin/update-secondary-results/11593", json={ticket: "正取1"}).json
+    assert r["ok"] and r["secondary_results"][ticket] == "正取1"
+    r = admin.post("/api/admin/update-event-notes/11593", json={ticket: "試教台風穩健"}).json
+    assert r["ok"] and r["notes"][ticket] == "試教台風穩健"
+    with psycopg.connect(dsn) as conn:
+        row = conn.execute("SELECT prelim_result, is_secondary_qualified, secondary_result, remarks "
+                           "FROM exam_application WHERE ticket_number = %s", (ticket,)).fetchone()
+    assert row == ("通過", True, "正取", "試教台風穩健")
+
+    # ---- 開放查詢：考生只看得到已公告的 ----
+    rec = cand.get("/api/candidate/get-applied-events").json["applied_events"][0]
+    assert rec["ticket_no"] == rec["prelim_score"] == "尚未開放查詢"
+    assert not cand.get(f"/api/profile/{cid}").json["profile"]["exam_records"][0]["prelim_score"]
+    for key in ("ticket_is_ready", "prelim_score_is_ready"):
+        r = admin.post("/api/admin/update-event-ready/11593", json={"key": key, "is_open": True}).json
+        assert r["ok"] and r["is_open"]
+    rec = cand.get("/api/candidate/get-applied-events").json["applied_events"][0]
+    assert rec["ticket_no"] == ticket and rec["prelim_score"] == "88.50" and rec["prelim_result"] == "錄取複試"
+    assert rec["secondary_result"] == "尚未開放查詢"
+
+    # ---- 匯出 PDF ----
+    r = admin.post("/api/admin/export-resumes", json={"targets": [{"id": cid, "event": "11593"}]})
+    assert r.status_code == 200 and r.mimetype == "application/pdf" and r.data[:4] == b"%PDF"
+    r = admin.post("/api/admin/export-resumes", json={"targets": [{"id": cid, "event": None}]})
+    assert r.data[:4] == b"%PDF"
+    r = admin.post("/api/admin/export-resumes", json={"targets": [{"id": cid, "event": "11590"}]})
+    assert r.status_code == 404 and "沒有報名" in r.json["error"]
+
+    # ---- 全體考生、科別管理 ----
+    people = admin.get("/api/admin/get-candidates").json["candidates"]
+    me = next(p for p in people if p["user_id"] == cid)
+    assert me["prelim_avg"] == 88.5 and me["highest_education"].endswith("(碩士)")
+    r = admin.post("/api/admin/add-subject", json={"code": "AI", "name": "人工智慧科"}).json
+    assert r["ok"] and {"code": "AI", "name": "人工智慧科", "count": 0} in r["subjects"]
+    r = admin.post("/api/admin/update-subject", json={"old_code": "CH", "new_code": "CN", "new_name": "國文科"}).json
+    assert not r["ok"] and "代碼不可修改" in r["error"]
+    r = admin.post("/api/admin/update-subject", json={"old_code": "AI", "new_code": "AJ", "new_name": "人工智慧"}).json
+    assert r["ok"], r
+    assert {"code": "11593", "title": event["session_name"]} in \
+        admin.get("/api/admin/get-subject-events/CH").json["events"]
+    # 類型無法只靠資格推得時（正式／兼任／一招都需教師證），類型補進場次名稱
+    r = admin.post("/api/admin/create-event", json=dict(event, session_id="11595", exam_type="parttime")).json
+    assert r["ok"] and r["events"]["11595"]["title"].endswith("（兼任教師甄選）")
+    assert r["events"]["11595"]["type"] == "兼任教師甄選"
