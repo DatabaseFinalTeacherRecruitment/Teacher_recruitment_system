@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, Response
 
-from .. import history, rules, schemas
+from .. import history, pdf, rules, schemas
 from ..db import db_now, get_conn
 from ..security import current_admin
 
@@ -517,18 +517,23 @@ def _summary(rows: list[dict], col: str) -> dict:
 
 
 # ---------------- 匯出（報名當下履歷）----------------
-@router.get("/sessions/{session_id}/export", summary="匯出本場次所有報名者當初留存的履歷（json / csv / html 可列印）")
-def export(session_id: str, format: Literal["json", "csv", "html"] = Query("json"),
+@router.get("/sessions/{session_id}/export",
+            summary="匯出本場次所有報名者當初留存的履歷（json / csv / html 可列印 / pdf 書面履歷表）")
+def export(session_id: str, format: Literal["json", "csv", "html", "pdf"] = Query("json"),
            subject_id: Optional[str] = None, conn: psycopg.Connection = Depends(get_conn)):
     with conn.cursor() as cur:
         s = _session(cur, session_id)
-        sql, params = "SELECT application_id FROM exam_application WHERE session_id = %s", [session_id]
+        sql, params = "SELECT application_id, candidate_id FROM exam_application WHERE session_id = %s", [session_id]
         if subject_id:
             sql += " AND subject_id = %s"
             params.append(subject_id)
         cur.execute(sql + " ORDER BY subject_id, ticket_number NULLS LAST, applied_at", params)
-        apps = [_application_detail(cur, r["application_id"]) for r in cur.fetchall()]
-    filename = f"{session_id}{'_' + subject_id if subject_id else ''}_applications"
+        rows = cur.fetchall()
+        filename = f"{session_id}{'_' + subject_id if subject_id else ''}_applications"
+        if format == "pdf":
+            items = [pdf.resume_data(cur, r["candidate_id"], session_id) for r in rows]
+            return _pdf_response(items, filename)
+        apps = [_application_detail(cur, r["application_id"]) for r in rows]
     if format == "json":
         body = json.dumps(jsonable_encoder(apps), ensure_ascii=False, indent=2)
         return Response(body, media_type="application/json; charset=utf-8",
@@ -537,6 +542,21 @@ def export(session_id: str, format: Literal["json", "csv", "html"] = Query("json
         return Response("﻿" + _to_csv(apps), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'})
     return HTMLResponse(_to_html(s, apps))
+
+
+@router.post("/resumes/pdf", summary="批次匯出書面履歷表 PDF（最新履歷或某場次報名當下的履歷）")
+def export_resumes_pdf(body: schemas.ResumeExportIn, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        items = [pdf.resume_data(cur, t.candidate_id, t.session_id) for t in body.targets]
+    name = body.targets[0].session_id or "latest" if len(body.targets) > 1 else body.targets[0].candidate_id
+    return _pdf_response(items, f"resumes_{name}")
+
+
+def _pdf_response(items: list[dict], filename: str) -> Response:
+    if not items:
+        raise HTTPException(404, "沒有可匯出的履歷")
+    return Response(pdf.build_pdf(items), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}.pdf"'})
 
 
 def _fmt(v) -> str:

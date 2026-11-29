@@ -256,6 +256,15 @@ class TicketIn(BaseModel):
     application_ids: Optional[list[int]] = Field(default=None, min_length=1)
 
 
+class ResumeTarget(BaseModel):
+    candidate_id: str = Field(max_length=10)
+    session_id: Optional[str] = Field(default=None, description="不填 = 最新履歷；填場次 = 該場次報名當下的履歷")
+
+
+class ResumeExportIn(BaseModel):
+    targets: list[ResumeTarget] = Field(min_length=1, max_length=500)
+
+
 class ApplicationAdminUpdate(BaseModel):
     """試務人員人工核定。只需傳要修改的欄位。"""
     prelim_score: Optional[Decimal] = Field(default=None, ge=0, le=100, decimal_places=2)
