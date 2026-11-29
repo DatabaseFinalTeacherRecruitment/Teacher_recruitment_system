@@ -13,8 +13,8 @@ from psycopg import sql
 ROOT=Path(__file__).resolve().parent.parent
 ORDER=['Exam_Session','Session_Subject_Quota','Candidate_Profile','Candidate_Education','Candidate_CTE',
        'Teacher_Certificate','Candidate_Experience','Exam_Application','Application_COI_Declaration']
-# The user intentionally uses DEFAULT CURRENT_TIMESTAMP(6) in these columns.
-SERVER_DEFAULT={'created_at','updated_at','applied_at'}
+# 時間欄位（created_at、updated_at、applied_at）由 01_generate_timestamps.py 產生；
+# CSV 沒有這些欄位時才交給資料庫 DEFAULT CURRENT_TIMESTAMP(6)。
 SUBJECT_IDS={'CH','MA','EN','HI','GE','CI','PH','CE','BI','ES','PE','AR','MU'}
 
 
@@ -53,12 +53,16 @@ def main():
    if cur.fetchone()[0]<1000:raise ValueError('請先執行 02_import_accounts_bcrypt.py --all，完成 1000 個帳號。')
    for n in ORDER:
     head,rows=read_rows(n)
-    cols=[c for c in head if c not in SERVER_DEFAULT]
+    cols=list(head)
     query=sql.SQL('COPY {} ({}) FROM STDIN').format(sql.Identifier(n.lower()),sql.SQL(', ').join(sql.Identifier(c) for c in cols))
     with cur.copy(query) as copy:
      for row in rows:
       copy.write_row(tuple(None if row[c]=='' else row[c] for c in cols))
     print(f'已匯入 {n}: {len(rows)} 筆')
+   # 帳號建立時間 = 個資第 1 版前 1 秒（註冊時先建帳號、再建第 1 版個資）
+   cur.execute("""UPDATE candidate_account a SET created_at = p.updated_at - INTERVAL '1 second'
+                  FROM candidate_profile p WHERE p.candidate_id = a.candidate_id AND p.version = 1""")
+   print(f'已設定帳號建立時間：{cur.rowcount} 筆')
    # Bring identities to maximum explicitly imported IDs.
    for table,col in [('candidate_education','edu_id'),('candidate_cte','cte_id'),
      ('teacher_certificate','teacher_cert_id'),('candidate_experience','experience_id'),('exam_application','application_id')]:
