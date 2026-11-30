@@ -75,6 +75,8 @@ def main() -> None:
     subprocess.run([sys.executable, str(scripts / "02_import_accounts_bcrypt.py"), "--all"], env=env, check=True)
     print("匯入其餘測試資料...")
     subprocess.run([sys.executable, str(scripts / "03_import_related_data.py"), "--commit"], env=env, check=True)
+    # 測試資料沒有正在報名中的場次：以今天為準建一個展示用場次（11507）
+    subprocess.run([sys.executable, str(BACKEND / "scripts" / "create_demo_session.py")], env=env, check=True)
     print("完成！")
 
 

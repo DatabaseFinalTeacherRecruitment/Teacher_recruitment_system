@@ -1,8 +1,10 @@
 """試務管理端：完整試務流程（繳費 → 准考證 → 登分 → 核定 → 公告 → 匯出）與場次管理。"""
 from __future__ import annotations
 
+import sys
 import threading
 from datetime import timedelta
+from pathlib import Path
 
 import psycopg
 from psycopg.rows import dict_row
@@ -193,3 +195,24 @@ def test_concurrent_profile_updates_are_serialized(test_dsn, new_candidate):
     assert [r[0] for r in rows] == list(range(1, 10))
     times = [r[1] for r in rows]
     assert all(a < b for a, b in zip(times, times[1:]))
+
+
+def test_demo_session_script(test_dsn):
+    """create_demo_session：建立正在報名中的場次；重跑不變；過期後重跑會把日期往後排。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    from create_demo_session import ensure_demo_session
+
+    code = "11597"
+    with psycopg.connect(test_dsn, row_factory=dict_row) as conn:
+        assert "已建立" in ensure_demo_session(conn, code)
+        s = conn.execute("SELECT *, LOCALTIMESTAMP AS now FROM exam_session WHERE session_id = %s", (code,)).fetchone()
+        assert s["registration_start_at"] <= s["now"] <= s["registration_end_at"]
+        assert conn.execute("SELECT count(*) AS n FROM session_subject_quota WHERE session_id = %s",
+                            (code,)).fetchone()["n"] == 3
+        assert "未變更" in ensure_demo_session(conn, code)
+        conn.execute("""UPDATE exam_session SET inquiry_start_at = '2020-01-01', registration_start_at = '2020-01-01',
+                        registration_end_at = '2020-02-01', prelim_exam_date = '2020-02-10',
+                        secondary_exam_date = '2020-02-20', inquiry_end_at = '2020-03-31' WHERE session_id = %s""", (code,))
+        assert "已更新" in ensure_demo_session(conn, code)
+        s = conn.execute("SELECT *, LOCALTIMESTAMP AS now FROM exam_session WHERE session_id = %s", (code,)).fetchone()
+        assert s["registration_start_at"] <= s["now"] <= s["registration_end_at"]
