@@ -123,6 +123,9 @@ def test_full_flow(apps):
 
     # ---- 報名後改履歷：產生新版本，鎖定履歷不變 ----
     profile = cand.get(f"/api/profile/{cid}").json["profile"]
+    # 初試還沒核定：複試資格顯示「尚未核定」，不是「不具資格」（試務端）；考生端顯示「尚未公告」
+    assert admin.get(f"/api/profile/{cid}").json["profile"]["exam_records"][0]["secondary_eligible"] == "尚未核定"
+    assert profile["exam_records"][0]["secondary_eligible"] == "尚未公告"
     edit = {"basic": dict(profile["basic"], phone="0988777666"),
             "pre_service_education": profile["pre_service_education"],
             "educations": profile["educations"] + [{"school": "國立臺灣師範大學", "department": "國文學系",

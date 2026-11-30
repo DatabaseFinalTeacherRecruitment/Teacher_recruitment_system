@@ -240,12 +240,12 @@ async function loadCandidateProfile() {
                 ? `<span class="p-badge ${r.prelim_result === "通過" || r.prelim_result === "錄取複試" ? "p-badge-success" : "p-badge-gray"}">${r.prelim_result}</span>`
                 : `<span class="p-badge p-badge-gray">—</span>`;
               const secEligibleHtml = r.secondary_eligible
-                ? `<span class="p-badge p-badge-success">${r.secondary_eligible}</span>`
+                ? `<span class="p-badge ${r.secondary_eligible === "具備資格" ? "p-badge-success" : "p-badge-gray"}">${r.secondary_eligible}</span>`
                 : `<span style="color: #94a3b8; font-size: 12px;">—</span>`;
               const secScoreHtml =
                 r.secondary_score !== null && r.secondary_score !== undefined
                   ? `<span class="score-pass">${Number(r.secondary_score).toFixed(2)}</span>`
-                  : `<span style="color: #94a3b8; font-size: 12px;">${r.secondary_eligible ? "未登分" : "無資格"}</span>`;
+                  : `<span style="color: #94a3b8; font-size: 12px;">${r.secondary_eligible === "具備資格" ? "未登分" : r.secondary_eligible === "不具資格" ? "無資格" : "—"}</span>`;
               const secResultHtml = r.secondary_result
                 ? `<span class="p-badge ${r.secondary_result.startsWith("正取") ? "p-badge-success" : "p-badge-primary"}">${r.secondary_result}</span>`
                 : `<span class="p-badge p-badge-gray">—</span>`;
