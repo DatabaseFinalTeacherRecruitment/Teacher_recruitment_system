@@ -111,8 +111,12 @@ def test_full_flow(apps):
     assert info["event"]["subjects"][0]["code"] == "CH" and info["profile"]["basic"]["full_name"] == "林測試"
     r = cand.post("/api/candidate/submit-application/11593", json={
         "subject_code": "CH", "payment_confirmed": True, "eligibility_confirmed": True,
-        "conflicts": [{"name": "王老師", "relation": "表姊", "department": "教務處"}]}).json
+        "conflicts": [{"name": "王老師", "relation": "表姊"}]}).json
     assert r["ok"], r
+    # 繳費資訊：全校共用帳號 + 報名編號當匯款備註；未報名的場次查不到
+    pay = cand.get("/api/candidate/get-payment-info/11593").json["data"]
+    assert pay["application_id"] == r["application_id"] and pay["bank_account"] and pay["fee"] == 800
+    assert cand.get("/api/candidate/get-payment-info/11595").status_code == 404
     r = cand.post("/api/candidate/submit-application/11593", json={
         "subject_code": "CH", "payment_confirmed": True, "eligibility_confirmed": True}).json
     assert not r["ok"] and "已報名" in r["error"]
@@ -132,15 +136,20 @@ def test_full_flow(apps):
     locked = cand.get(f"/api/11593/locked_profile/{cid}").json["profile"]
     assert locked["basic"]["phone"] == "0912000111" and len(locked["educations"]) == 1
     assert locked["experiences"] == [] and locked["locked_profile_version"] == 1
-    bad_edit = dict(edit, educations=[{"school": "某專科", "department": "x", "degree": "副學士",
-                                       "status": "畢業", "graduation_ym": "201806"}])
-    assert "副學士" in cand.post(f"/api/profile/{cid}/update", json=bad_edit).json["error"]
+    # 副學士：資料庫已允許（schema.sql 11/29 更新）
+    asso_edit = dict(edit, educations=edit["educations"] + [{"school": "某專科學校", "department": "幼保科",
+                                                             "degree": "副學士", "status": "畢業",
+                                                             "graduation_ym": "201806"}])
+    r = cand.post(f"/api/profile/{cid}/update", json=asso_edit).json
+    assert r["ok"], r
+    assert "副學士" in [e["degree"] for e in r["updated"]["educations"]]
+    assert cand.post(f"/api/profile/{cid}/update", json=edit).json["ok"]  # 還原
 
     # ---- 管理端：名單、配發准考證 ----
     lst = admin.get("/api/admin/get-event-applicants/11593").json
     assert lst["issued"] == [] and len(lst["unissued"]) == 1
     app_row = lst["unissued"][0]
-    assert app_row["conflict_declaration"] == "王老師（表姊（教務處））"
+    assert app_row["conflict_declaration"] == "王老師（表姊）"
     assert app_row["eligibility_status"] == "符合"
     r = admin.post("/api/admin/issue-tickets/11593", json={"applicants": [app_row["applicant_id"]]}).json
     assert not r["ok"] and "尚未截止" in r["error"]

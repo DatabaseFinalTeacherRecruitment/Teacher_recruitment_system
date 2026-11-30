@@ -76,7 +76,7 @@ class RegisterIn(BaseModel):
 
 # ---------- 學經歷（四類）----------
 class EducationIn(BaseModel):
-    degree_level: Literal["高中", "學士", "碩士", "博士"]
+    degree_level: Literal["高中", "副學士", "學士", "碩士", "博士"]
     school_name: str = Field(min_length=1, max_length=100)
     major_department: str = Field(min_length=1, max_length=100)
     edu_status: Literal["畢業", "肄業", "在學"] = "畢業"

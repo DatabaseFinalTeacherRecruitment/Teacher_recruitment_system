@@ -52,7 +52,7 @@ to 1 second before profile version 1.
 ## Run the System
 
 See `backend/README.md` (section 一): set up `backend/.venv` and `backend/.env`, then run
-`frontend_and_test_backend/admin_app.py` (admin site, port 5000) and `candidate_app.py` (candidate site, port 5001).
+`frontend_and_test_backend/admin_app.py` (admin site, port 41251) and `candidate_app.py` (candidate site, port 41252).
 
 Step-by-step setup and test guide (Chinese): `docs/測試步驟.md`.
 Latest changes and decisions needed (Chinese): `docs/2026-11-29_系統串接說明.md`.

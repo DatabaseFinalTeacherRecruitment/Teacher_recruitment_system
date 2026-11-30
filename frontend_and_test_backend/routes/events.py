@@ -966,3 +966,43 @@ def export_resumes():
         filename = f"履歷表_{targets[0].get('event') or '最新'}_{len(targets)}人.pdf"
     return send_file(io.BytesIO(pdf_bytes), mimetype="application/pdf", as_attachment=True,
                      download_name=filename)
+
+
+### 測試
+def export_roster_from_db(event_code: str):
+    """
+    從資料庫撈取指定場次全體報名考生名冊（供對帳與試務使用）並匯出（待後端實作，目前為測試用）
+
+    Args:
+        event_code: 場次代碼。
+
+    Returns:
+        待後續設計：預計回傳 CSV / Excel 檔案資料流。
+    """
+    print(f"匯出場次 {event_code} 全體考生名冊")
+
+
+### 測試
+@events_bp.route("/api/admin/export-roster/<event_code>", methods=["GET"])
+def export_roster(event_code):
+    """
+    匯出指定場次的全體考生名冊（供對帳與試務使用）
+    ### 還沒有實作匯出檔案（CSV / Excel）下載的功能
+
+    Args:
+        event_code: 場次代碼。
+
+    Returns:
+        目前暫時回傳 JSON（包含 ok、error 與 event_code），待後續改為回傳可下載檔案。
+    """
+    # 確認身份
+    if session.get("role") != "admin":
+        return_json = {"ok": False, "error": "未授權存取", "event_code": event_code}
+        return jsonify(return_json), 401
+
+    # 對伺服器進行查詢匯出
+    export_roster_from_db(event_code)
+
+    # return
+    return_json = {"ok": True, "error": "", "event_code": event_code}
+    return jsonify(return_json), 200

@@ -1108,6 +1108,20 @@ async function exportSelectedResumes(listType) {
   await downloadPdfResponse(res, "匯出履歷表失敗");
 }
 
+// 匯出本場次全體考生名冊（對帳／試務使用，呼叫 /api/admin/export-roster/<event_code>）
+async function exportAllApplicantsRoster() {
+  if (!eventCode) return;
+
+  const res = await fetch(`/api/admin/export-roster/${encodeURIComponent(eventCode)}`, {
+    method: "GET",
+  });
+  const data = await res.json();
+  if (!data.ok) {
+    alert(data.error || "匯出全體考生名冊失敗");
+    return;
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   loadEventDetail();
   loadEventApplicants();

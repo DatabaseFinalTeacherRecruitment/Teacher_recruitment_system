@@ -41,10 +41,13 @@ DATA_DIR = PHOTO_DIR.parent           # photo_url 為 "photos/..."，相對於 d
 NO_PHOTO = "photos/none"              # 註冊時沒有上傳照片
 
 # 報名頁顯示的匯款資訊（資料庫沒有這些欄位，沿用前端畫面的設定）
+from school_config import PAYMENT_ACCOUNT_NAME, PAYMENT_BANK_ACCOUNT, PAYMENT_BANK_NAME  # noqa: E402
+
+# 全校共用收款專戶（全組決定：所有場次同一帳號，匯款備註填報名編號 application_id）
 BANK_INFO = {
-    "bank_name": "臺灣銀行 (004) 臺大分行",
-    "bank_account": "012-345-67890123",
-    "account_name": "臺大高級中學試務專戶",
+    "bank_name": PAYMENT_BANK_NAME,
+    "bank_account": PAYMENT_BANK_ACCOUNT,
+    "account_name": PAYMENT_ACCOUNT_NAME,
 }
 
 
@@ -220,8 +223,6 @@ def degree_db(v: str) -> str:
     v = (v or "").strip()
     if v == "高中職":
         return "高中"
-    if v == "副學士":
-        raise BridgeError("資料庫的學位目前只有高中、學士、碩士、博士，暫時不能登錄「副學士」")
     return v
 
 
@@ -743,7 +744,7 @@ def update_event_notes(code: str, notes: dict) -> dict:
 # ==============================================================================
 # 履歷（考生資料）
 # ==============================================================================
-DEGREE_ORDER = {"高中": 1, "學士": 2, "碩士": 3, "博士": 4}
+DEGREE_ORDER = {"高中": 1, "副學士": 2, "學士": 3, "碩士": 4, "博士": 5}
 
 
 def _highest_education(rows) -> str:
@@ -904,7 +905,8 @@ def get_candidates() -> list:
             SELECT acc.candidate_id, p.last_name || p.first_name AS name, p.phone_number,
                    (SELECT e.school_name || ' ' || e.major_department || ' (' || e.degree_level || ')'
                       FROM candidate_education e WHERE e.candidate_id = acc.candidate_id AND e.deleted_at IS NULL
-                      ORDER BY CASE e.degree_level WHEN '博士' THEN 4 WHEN '碩士' THEN 3 WHEN '學士' THEN 2 ELSE 1 END DESC,
+                      ORDER BY CASE e.degree_level WHEN '博士' THEN 5 WHEN '碩士' THEN 4 WHEN '學士' THEN 3
+                                                    WHEN '副學士' THEN 2 ELSE 1 END DESC,
                                e.graduation_year_month DESC NULLS LAST LIMIT 1) AS highest_education,
                    (SELECT array_agg(DISTINCT sb.subject_name ORDER BY sb.subject_name)
                       FROM teacher_certificate t JOIN subject sb ON sb.subject_id = t.subject_id
@@ -1152,6 +1154,19 @@ def get_event_apply_info(code: str, user_id: str) -> dict:
     }
 
 
+def get_candidate_payment_info(code: str, user_id: str) -> dict:
+    """考生已報名場次的繳費資訊：場次名稱、報名費、報名編號（匯款備註）。未報名該場次回傳 {}。"""
+    with cursor() as cur:
+        cur.execute("""
+            SELECT s.session_name, s.fee, a.application_id
+              FROM exam_application a JOIN exam_session s ON s.session_id = a.session_id
+             WHERE a.candidate_id = %s AND a.session_id = %s""", ((user_id or "").upper(), code))
+        r = cur.fetchone()
+    if not r:
+        return {}
+    return {"event_title": r["session_name"], "fee": r["fee"], "application_id": str(r["application_id"])}
+
+
 def submit_application(code: str, user_id: str, data: dict) -> dict:
     """送出報名：鎖定當下個資版本與學經歷（後端 apply）。資格不符仍可報名，標為待複核。"""
     try:
@@ -1161,8 +1176,7 @@ def submit_application(code: str, user_id: str, data: dict) -> dict:
             if not name:
                 continue
             rel = (c.get("relation") or "").strip() or "未填"
-            dept = (c.get("department") or "").strip()
-            coi.append(schemas.CoiIn(stakeholder_name=name, relationship=f"{rel}（{dept}）" if dept else rel))
+            coi.append(schemas.CoiIn(stakeholder_name=name, relationship=rel))
         with tx() as conn:
             body = schemas.ApplicationIn(session_id=code, subject_id=data["subject_code"],
                                          coi_declarations=coi, confirm=True)

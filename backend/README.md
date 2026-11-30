@@ -28,11 +28,11 @@ copy .env.example .env        # 再打開 .env 填入自己的 PostgreSQL 密碼
 裝好上面的套件、設定好 `.env` 後，開兩個終端機（都在 `backend` 資料夾）：
 
 ```powershell
-.venv\Scripts\python ..rontend_and_test_backenddmin_app.py       # 試務管理端 http://127.0.0.1:5000
+.venv\Scripts\python ..\frontend_and_test_backend\admin_app.py       # 試務管理端 http://127.0.0.1:41251
 ```
 
 ```powershell
-.venv\Scripts\python ..rontend_and_test_backend\candidate_app.py   # 考生端     http://127.0.0.1:5001
+.venv\Scripts\python ..\frontend_and_test_backend\candidate_app.py   # 考生端     http://127.0.0.1:41252
 ```
 
 測試帳號與密碼在 `data/test_credentials/`。目前資料中沒有「正在報名中」的場次，示範報名時請先在試務端建立一個報名期間包含今天的場次。
