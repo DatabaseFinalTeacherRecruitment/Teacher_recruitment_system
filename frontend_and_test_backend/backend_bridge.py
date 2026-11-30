@@ -790,9 +790,7 @@ def _records(cur, cid: str, viewer_is_candidate: bool, session_id: str | None = 
             "payment_status": "已繳費" if a["is_paid"] else "未繳費",
             "prelim_score": num(a["prelim_score"]) if prelim else None,
             "prelim_result": prelim_ui(a["prelim_result"]) if prelim else "",
-            # 初試結果還沒核定（未登分、缺考、尚未考試）時不能說「不具資格」
-            "secondary_eligible": ("尚未公告" if not prelim else "尚未核定" if a["prelim_result"] is None
-                                   else "具備資格" if a["is_secondary_qualified"] else "不具資格"),
+            "secondary_eligible": ("具備資格" if a["is_secondary_qualified"] else "不具資格") if prelim else "",
             "secondary_score": num(a["secondary_score"]) if secondary else None,
             "secondary_result": secondary_ui(a["secondary_result"], a["sec_rank"]) if secondary else "",
             "note": a["remarks"] or "",
