@@ -3,6 +3,7 @@ uvicorn[standard]==0.54.0
 psycopg[binary]==3.3.9
 psycopg-pool==3.3.3
 bcrypt==5.0.0
+cryptography==46.0.7  # self-signed HTTPS certificate (scripts/make_dev_cert.py)
 PyJWT==2.15.1
 python-dotenv==1.2.4
 python-multipart==0.0.32

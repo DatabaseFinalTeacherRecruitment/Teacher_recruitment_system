@@ -7,6 +7,7 @@ from routes.candidates import candidates_bp
 from routes.events import events_bp
 from routes.profile import profile_bp
 from routes.subjects import subjects_bp
+from run_options import run_kwargs
 from school_config import SCHOOL_NAME
 
 app = Flask(__name__)
@@ -31,6 +32,5 @@ app.register_blueprint(profile_bp)
 
 
 if __name__ == "__main__":
-    # 預設只給本機連線、不開 debug。debug 錯誤頁可直接執行程式，對外開放（0.0.0.0）時務必關閉。
-    # 要讓其他電腦連線：設定環境變數 FLASK_HOST=0.0.0.0；本機開發要 debug：FLASK_DEBUG=1
-    app.run(host=os.getenv("FLASK_HOST", "127.0.0.1"), debug=os.getenv("FLASK_DEBUG") == "1", port=41251)
+    # 預設只給本機、http、不開 debug；FLASK_HOST / FLASK_HTTPS / FLASK_DEBUG 說明見 run_options.py
+    app.run(**run_kwargs(app, 41251))
