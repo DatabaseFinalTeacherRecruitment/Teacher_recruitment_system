@@ -7,6 +7,7 @@ from routes.candidates import candidates_bp
 from routes.events import events_bp
 from routes.profile import profile_bp
 from routes.subjects import subjects_bp
+import site_guard
 from run_options import run_kwargs
 from school_config import SCHOOL_NAME
 
@@ -18,6 +19,7 @@ app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 app.config["SESSION_COOKIE_NAME"] = "admin_session"
 
 app.config["SCHOOL_NAME"] = SCHOOL_NAME  # 匯出 PDF 的表頭使用
+site_guard.install(app)  # 請求大小上限；設了 FLASK_SITE_PASSCODE 時加通行碼
 
 @app.context_processor
 def inject_school_info():
