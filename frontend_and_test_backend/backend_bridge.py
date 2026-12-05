@@ -6,7 +6,7 @@
 就是一套連到真正資料庫的完整系統，不需要另外開 FastAPI。
 
 前端顯示文字與資料庫值的對照（前端為主，在這裡轉換）：
-- 科別名稱：資料庫「國文」→ 前端「國文科」
+- 科別名稱：不轉換，前端輸入什麼就存什麼、顯示什麼
 - 初試結果：資料庫「通過／未通過」→ 前端「錄取複試／未錄取」
 - 複試結果：資料庫「正取／備取／未錄取」→ 前端「正取1、備取2…」（名次依同科複試成績由高到低計算）
 - 學歷：資料庫「高中」→ 前端「高中職」
@@ -147,14 +147,13 @@ def cursor():
 # 格式轉換小工具
 # ==============================================================================
 def subject_label(name: str | None) -> str:
-    if not name:
-        return ""
-    return name if name.endswith("科") or name.endswith("教師") else f"{name}科"
+    """科別名稱原樣顯示（不再自動補「科」）。"""
+    return name or ""
 
 
 def subject_db_name(label: str) -> str:
-    label = label.strip()
-    return label[:-1] if label.endswith("科") and len(label) > 1 else label
+    """科別名稱原樣儲存（只去掉前後空白，不再自動去掉「科」）。"""
+    return label.strip()
 
 
 def num(v):

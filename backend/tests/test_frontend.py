@@ -77,7 +77,7 @@ def test_full_flow(apps):
     r = admin.post("/api/admin/create-event", json=event).json
     assert r["ok"], r
     assert r["events"]["11593"]["type"] == "代理代課三招"
-    assert r["events"]["11593"]["subjects"] == {"國文科": 1}
+    assert r["events"]["11593"]["subjects"] == {"國文": 1}  # 科別名稱原樣顯示，不自動補「科」
     bad = dict(event, session_id="11594", dates=dict(event["dates"], reg_end=iso(now - 2 * d)))
     r = admin.post("/api/admin/create-event", json=bad).json
     assert not r["ok"]
@@ -209,6 +209,10 @@ def test_full_flow(apps):
     assert not r["ok"] and "代碼不可修改" in r["error"]
     r = admin.post("/api/admin/update-subject", json={"old_code": "AI", "new_code": "AJ", "new_name": "人工智慧"}).json
     assert r["ok"], r
+    # 名稱輸入什麼就顯示什麼：有沒有「科」都照原樣
+    assert {"code": "AJ", "name": "人工智慧", "count": 0} in r["subjects"]
+    r = admin.post("/api/admin/update-subject", json={"old_code": "AJ", "new_code": "AJ", "new_name": "人工智慧科"}).json
+    assert r["ok"] and {"code": "AJ", "name": "人工智慧科", "count": 0} in r["subjects"]
     assert {"code": "11593", "title": event["session_name"]} in \
         admin.get("/api/admin/get-subject-events/CH").json["events"]
     # 類型無法只靠資格推得時（正式／兼任／一招都需教師證），類型補進場次名稱
