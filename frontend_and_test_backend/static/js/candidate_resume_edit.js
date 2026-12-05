@@ -57,7 +57,7 @@ function addEducationRow(item = {}, fixedDegree = null) {
       ? "學歷 1：高中職"
       : fixedDegree === "學士"
       ? "學歷 2：大學（學士）"
-      : "其他進階學歷";
+      : "其他學歷";
   const removeBtnHtml = isFixed
     ? ""
     : `<button type="button" class="btn btn-outline" style="font-size: 12px; padding: 3px 10px; color: #dc2626; border-color: #fecaca;" onclick="this.closest('.edu-row').remove()">移除</button>`;
@@ -131,16 +131,16 @@ function addCertRow(item = {}) {
     </div>
     <div class="grid-3">
       <div class="form-group">
-        <label>科別名稱</label>
-        <select class="cert-subject">${buildSubjectOptionsHtml(item.subject_code || "")}</select>
+        <label class="required">科別名稱</label>
+        <select class="cert-subject" required>${buildSubjectOptionsHtml(item.subject_code || "")}</select>
       </div>
       <div class="form-group">
-        <label>教師證書字號</label>
-        <input type="text" class="cert-no" value="${item.certificate_no || ""}" placeholder="例如：中檢字第 10901234 號" />
+        <label class="required">教師證書字號</label>
+        <input type="text" class="cert-no" value="${item.certificate_no || ""}" placeholder="例如：中檢字第 10901234 號" required />
       </div>
       <div class="form-group">
-        <label>核發日期</label>
-        <input type="date" class="cert-date" value="${item.issue_date || ""}" />
+        <label class="required">核發日期</label>
+        <input type="date" class="cert-date" value="${item.issue_date || ""}" required />
       </div>
     </div>
   `;
@@ -161,21 +161,21 @@ function addExpRow(item = {}) {
     </div>
     <div class="grid-2">
       <div class="form-group">
-        <label>服務學校</label>
-        <input type="text" class="exp-school" value="${item.school || ""}" placeholder="例如：新北市立板橋高級中學" />
+        <label class="required">服務學校</label>
+        <input type="text" class="exp-school" value="${item.school || ""}" placeholder="例如：新北市立板橋高級中學" required />
       </div>
       <div class="form-group">
-        <label>職稱</label>
-        <input type="text" class="exp-title" value="${item.title || ""}" placeholder="例如：代理教師" />
+        <label class="required">職稱</label>
+        <input type="text" class="exp-title" value="${item.title || ""}" placeholder="例如：代理教師" required />
       </div>
     </div>
     <div class="grid-2" style="margin-top: 10px;">
       <div class="form-group">
-        <label>服務起始日</label>
-        <input type="date" class="exp-start" value="${item.start_date || ""}" />
+        <label class="required">服務起始日</label>
+        <input type="date" class="exp-start" value="${item.start_date || ""}" required />
       </div>
       <div class="form-group">
-        <label>服務終止日</label>
+        <label>服務終止日（非必填，留空代表在職）</label>
         <input type="date" class="exp-end" value="${item.end_date || ""}" />
       </div>
     </div>

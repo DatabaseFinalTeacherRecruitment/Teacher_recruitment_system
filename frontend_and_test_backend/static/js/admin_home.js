@@ -179,12 +179,7 @@ function renderSubjectManagementTable() {
       return `
         <tr>
           <td style="text-align: center; height: 52px; padding: 0 14px; vertical-align: middle;">
-            <input
-              type="text"
-              id="edit-subject-code"
-              value="${sub.code}"
-              style="width: 84px; height: 34px; padding: 0 6px; text-align: center; font-family: monospace; font-size: 15px; font-weight: 700; letter-spacing: 0.5px; color: #0f766e;"
-            />
+            <strong style="color: #0f766e; font-family: monospace; font-size: 15px; letter-spacing: 0.5px;">${sub.code}</strong>
           </td>
           <td style="height: 52px; padding: 0 14px; vertical-align: middle;">
             <input
@@ -238,14 +233,13 @@ function cancelSubjectEdit() {
   renderSubjectManagementTable();
 }
 
-// 儲存修改後的科別代碼與名稱，以 JSON 送回後端更新
-async function saveSubjectEdit(oldCode) {
-  const newCode = document.getElementById("edit-subject-code").value.trim().toUpperCase(); // 去除空白並轉大寫
+// 儲存修改後的科別名稱（科別代碼不可修改），以 JSON 送回後端更新
+async function saveSubjectEdit(code) {
   const newName = document.getElementById("edit-subject-name").value.trim(); // 去除前後空白
-  const original = allSubjects.find((s) => s.code === oldCode);
+  const original = allSubjects.find((s) => s.code === code);
 
-  // 若代碼與名稱皆未修改，直接退出編輯模式，不發送請求到後端
-  if (original && newCode === original.code && newName === original.name) {
+  // 若名稱未修改，直接退出編輯模式，不發送請求到後端
+  if (original && newName === original.name) {
     cancelSubjectEdit();
     return;
   }
@@ -253,7 +247,7 @@ async function saveSubjectEdit(oldCode) {
   const res = await fetch("/api/admin/update-subject", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ old_code: oldCode, new_code: newCode, new_name: newName }),
+    body: JSON.stringify({ code, new_name: newName }),
   });
 
   const data = await res.json();

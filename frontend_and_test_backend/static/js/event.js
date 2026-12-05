@@ -11,6 +11,7 @@ let selectedUnissuedIds = new Set();
 let issuedEditMode = null; // null | "prelim" | "secondary" | "note"
 let unissuedNoteEditMode = false; // 尚未配發准考證名單的備註編輯模式
 let activeQuotaModalType = null; // "prelim" | "secondary"
+let secondaryTieState = null; // 複試同分人工排序狀態
 
 // 登出管理系統
 function handleAdminLogout() {
@@ -148,7 +149,7 @@ function renderUnifiedTimeline() {
       return `
         <div style="display: grid; grid-template-columns: 230px 210px 1fr; align-items: center; gap: 12px; height: 42px;">
           <!-- 欄 1：左箭頭 + 時間軸節點 + 名稱 -->
-          <div style="position: relative; display: flex; align-items: center; height: 100%; padding-left: 40px;">
+          <div style="position: relative; display: flex; align-items: center; height: 100%; padding-left: 40px; min-width: 640px;">
             ${arrowHtml}
             ${lineHtml}
             <div style="position: absolute; left: 18px; top: 50%; transform: translateY(-50%); width: 12px; height: 12px; border-radius: 50%; background: ${dotColor}; border: 2px solid #ffffff; box-shadow: 0 0 0 1.5px ${dotColor}; z-index: 1;"></div>
@@ -621,7 +622,7 @@ function openResultQuotaModal(mode) {
 
   if (mode === "prelim") {
     titleEl.textContent = "設定各科初試錄取門檻";
-    subtitleEl.textContent = "請輸入各科錄取進入複試的前 N 名人數，由伺服器自動更新初試結果。";
+    subtitleEl.textContent = "請輸入各科錄取進入複試的前 N 名人數（預設為各科名額的 8 倍）；若門檻處出現同分將提示是否同分增額錄取。";
     bodyEl.innerHTML = currentEvent.subjects
       .map(
         (s) => `
@@ -629,7 +630,7 @@ function openResultQuotaModal(mode) {
             <span style="font-weight: 600; color: #0f172a; font-size: 14px;">${s.name}（${s.code}）</span>
             <div style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #475569;">
               <span>錄取前</span>
-              <input type="number" min="0" value="${s.quota * 2}" data-subject="${s.code}" class="quota-prelim-input" style="width: 72px; height: 32px; padding: 0 8px; text-align: center;" required />
+              <input type="number" min="0" value="${s.quota * 8}" data-subject="${s.code}" class="quota-prelim-input" style="width: 72px; height: 32px; padding: 0 8px; text-align: center;" required />
               <span>名進入複試</span>
             </div>
           </div>
@@ -638,7 +639,7 @@ function openResultQuotaModal(mode) {
       .join("");
   } else {
     titleEl.textContent = "設定各科複試錄取標準";
-    subtitleEl.textContent = "請輸入各科正取與備取人數，由伺服器自動更新複試結果。";
+    subtitleEl.textContent = "請輸入各科正取與備取人數（若影響錄取名次處出現同分，將開啟人工排序視窗）。";
     bodyEl.innerHTML = currentEvent.subjects
       .map(
         (s) => `
@@ -680,27 +681,59 @@ async function submitResultQuotas(event) {
       cutoffs[el.dataset.subject] = Number(el.value);
     });
 
-    // 依各科初試分數由高到低排序，判定前 N 名為「錄取複試」、其餘為「未錄取」
+    // 依各科初試分數由高到低排序，檢查錄取門檻是否出現同分並計算預計結果（未確認前不改動原資料）
     const bySubject = {};
     issuedApplicants.forEach((a) => {
       if (!bySubject[a.subject_code]) bySubject[a.subject_code] = [];
       bySubject[a.subject_code].push(a);
     });
 
+    const proposedResults = {};
+    const tieWarnings = [];
+
     Object.entries(bySubject).forEach(([subjectCode, list]) => {
       const limit = cutoffs[subjectCode] ?? 0;
+      const subjectName = list[0]?.subject_name || subjectCode;
       const scored = list
         .filter((a) => a.prelim_score !== null && a.prelim_score !== undefined)
         .sort((a, b) => b.prelim_score - a.prelim_score);
 
+      let cutoffScore = null;
+      if (limit > 0 && scored.length > limit && scored[limit].prelim_score === scored[limit - 1].prelim_score) {
+        cutoffScore = scored[limit - 1].prelim_score;
+        const admittedCount = scored.filter((a) => a.prelim_score >= cutoffScore).length;
+        tieWarnings.push(
+          `・${subjectName}：第 ${limit} 名門檻分數 ${cutoffScore} 分出現同分，同分增額後共 ${admittedCount} 名進入複試（原定 ${limit} 名）`
+        );
+      }
+
       scored.forEach((a, idx) => {
-        a.prelim_result = idx < limit ? "錄取複試" : "未錄取";
+        if (limit <= 0) {
+          proposedResults[a.ticket_no] = "未錄取";
+        } else if (cutoffScore !== null) {
+          proposedResults[a.ticket_no] = a.prelim_score >= cutoffScore ? "錄取複試" : "未錄取";
+        } else {
+          proposedResults[a.ticket_no] = idx < limit ? "錄取複試" : "未錄取";
+        }
       });
+
       list
         .filter((a) => a.prelim_score === null || a.prelim_score === undefined)
         .forEach((a) => {
-          a.prelim_result = "";
+          proposedResults[a.ticket_no] = "";
         });
+    });
+
+    // 若任一科別在錄取門檻處出現同分，跳出提示確認；取消則停留在錄取人數設定彈窗
+    if (tieWarnings.length > 0) {
+      const confirmed = window.confirm(
+        `以下科別於初試錄取門檻出現同分：\n\n${tieWarnings.join("\n")}\n\n確認送出將以「同分增額」方式一併通過進入複試；點擊「取消」可返回調整錄取人數。\n\n確認送出嗎？`
+      );
+      if (!confirmed) return;
+    }
+
+    issuedApplicants.forEach((a) => {
+      a.prelim_result = proposedResults[a.ticket_no] ?? "";
     });
 
     const resultMap = {};
@@ -740,62 +773,374 @@ async function submitResultQuotas(event) {
       };
     });
 
-    // 依各科複試分數由高到低排序，判定正取、備取與未錄取
+    // 依各科整理通過初試且有複試分數的考生，並偵測是否出現影響正取／備取名次的同分
     const bySubject = {};
     issuedApplicants.forEach((a) => {
       if (!bySubject[a.subject_code]) bySubject[a.subject_code] = [];
       bySubject[a.subject_code].push(a);
     });
 
-    Object.entries(bySubject).forEach(([subjectCode, list]) => {
+    const scoredBySubject = {};
+    const tieSubjects = [];
+    const subjectOrder = (currentEvent?.subjects || []).map((s) => s.code);
+    Object.keys(bySubject).forEach((code) => {
+      if (!subjectOrder.includes(code)) subjectOrder.push(code);
+    });
+
+    subjectOrder.forEach((subjectCode) => {
+      const list = bySubject[subjectCode] || [];
       const { admitted = 0, waitlist = 0 } = quotas[subjectCode] || {};
+      const totalSlots = admitted + waitlist;
       const scored = list
         .filter((a) => a.prelim_result === "錄取複試" && a.secondary_score !== null && a.secondary_score !== undefined)
         .sort((a, b) => b.secondary_score - a.secondary_score);
+      scoredBySubject[subjectCode] = scored;
 
-      scored.forEach((a, idx) => {
-        if (idx < admitted) {
-          a.secondary_result = `正取${idx + 1}`;
-        } else if (idx < admitted + waitlist) {
-          a.secondary_result = `備取${idx - admitted + 1}`;
-        } else {
-          a.secondary_result = "未錄取";
+      // 找出同分區段；只要該同分組別起始位置落在正取+備取名額內，就需要人工排序
+      const groups = [];
+      let i = 0;
+      while (i < scored.length) {
+        let j = i + 1;
+        while (j < scored.length && scored[j].secondary_score === scored[i].secondary_score) {
+          j++;
         }
-      });
-      list
-        .filter((a) => a.prelim_result !== "錄取複試" || a.secondary_score === null || a.secondary_score === undefined)
-        .forEach((a) => {
-          a.secondary_result = "";
+        if (j - i > 1 && i < totalSlots) {
+          groups.push({
+            score: scored[i].secondary_score,
+            startIdx: i,
+            count: j - i,
+          });
+        }
+        i = j;
+      }
+
+      if (groups.length > 0) {
+        const subjectMeta = (currentEvent?.subjects || []).find((s) => s.code === subjectCode);
+        tieSubjects.push({
+          subjectCode,
+          subjectName: subjectMeta?.name || list[0]?.subject_name || subjectCode,
+          admitted,
+          waitlist,
+          groups,
         });
+      }
     });
 
-    const resultMap = {};
-    issuedApplicants.forEach((a) => {
-      resultMap[a.ticket_no] = a.secondary_result || "";
-    });
-
-    const res = await fetch(`/api/admin/update-secondary-results/${eventCode}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(resultMap),
-    });
-    const data = await res.json();
-
-    // 無論成功或失敗，皆依後端回傳的最新複試結果覆蓋並重新渲染
-    if (data.secondary_results && typeof data.secondary_results === "object") {
-      issuedApplicants.forEach((a) => {
-        if (Object.prototype.hasOwnProperty.call(data.secondary_results, a.ticket_no)) {
-          a.secondary_result = data.secondary_results[a.ticket_no];
-        }
-      });
-      renderSessionApplicants();
-    }
-
-    if (!data.ok) {
-      alert(data.error || "更新複試結果失敗");
+    // 若有任一科別出現同分，隱藏人數設定彈窗並開啟網頁內同分人工排序視窗
+    if (tieSubjects.length > 0) {
+      const quotaModal = document.getElementById("result-quota-modal");
+      if (quotaModal) quotaModal.style.display = "none";
+      secondaryTieState = {
+        quotas,
+        scoredBySubject,
+        tieSubjects,
+        currentIdx: 0,
+        dragInfo: null,
+      };
+      openSecondaryTieModal();
       return;
     }
+
+    await finalizeSecondaryResults(quotas, scoredBySubject);
+    return;
   }
+
+  renderSessionApplicants();
+  closeResultQuotaModal();
+}
+
+// 依名次索引計算複試結果文字
+function getSecondaryRankLabel(idx, admitted, waitlist) {
+  if (idx < admitted) return `正取${idx + 1}`;
+  if (idx < admitted + waitlist) return `備取${idx - admitted + 1}`;
+  return "未錄取";
+}
+
+// 依複試結果文字回傳徽章樣式
+function getSecondaryRankBadgeClass(label) {
+  if (label.startsWith("正取")) return "badge-green";
+  if (label.startsWith("備取")) return "badge-amber";
+  return "badge-gray";
+}
+
+// 動態建立網頁內的複試同分人工排序彈窗（不需更動 HTML 模板）
+function ensureSecondaryTieModal() {
+  let modal = document.getElementById("secondary-tie-modal");
+  if (modal) return modal;
+
+  modal = document.createElement("div");
+  modal.id = "secondary-tie-modal";
+  modal.className = "modal-backdrop";
+  modal.innerHTML = `
+    <div class="modal-content" style="max-width: 620px; width: 100%; padding: 24px;">
+      <div class="modal-header" style="padding: 0 0 14px 0;">
+        <div>
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <h3 id="secondary-tie-title" style="margin: 0; font-size: 18px; color: #0f172a;">複試同分人工排序</h3>
+            <span id="secondary-tie-progress" class="badge badge-blue" style="font-size: 12px;"></span>
+          </div>
+          <p id="secondary-tie-subtitle" style="font-size: 12.5px; color: #64748b; margin: 4px 0 0 0;">
+            以下考生於複試成績同分，請拖曳或使用「上移／下移」按鈕決定錄取優先順序。
+          </p>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="cancelSecondaryTieModal()">&times;</button>
+      </div>
+
+      <div id="secondary-tie-body" style="display: flex; flex-direction: column; gap: 16px; margin-top: 16px; max-height: 55vh; overflow-y: auto; padding-right: 4px;"></div>
+
+      <div style="margin-top: 20px; padding-top: 14px; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+        <button type="button" class="btn btn-outline" onclick="cancelSecondaryTieModal()">返回設定人數</button>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" id="secondary-tie-prev-btn" class="btn btn-outline" style="display: none;" onclick="prevSecondaryTieSubject()">上一科</button>
+          <button type="button" id="secondary-tie-next-btn" class="btn btn-primary" style="padding: 8px 18px;" onclick="handleSecondaryTieNextOrSubmit()">確認送出</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  return modal;
+}
+
+// 開啟複試同分人工排序視窗
+function openSecondaryTieModal() {
+  if (!secondaryTieState) return;
+  const modal = ensureSecondaryTieModal();
+  renderSecondaryTieModal();
+  modal.style.display = "flex";
+}
+
+// 渲染目前科別的同分考生排序介面
+function renderSecondaryTieModal() {
+  if (!secondaryTieState) return;
+  const { tieSubjects, currentIdx, scoredBySubject } = secondaryTieState;
+  const item = tieSubjects[currentIdx];
+  if (!item) return;
+
+  const titleEl = document.getElementById("secondary-tie-title");
+  const progressEl = document.getElementById("secondary-tie-progress");
+  const bodyEl = document.getElementById("secondary-tie-body");
+  const prevBtn = document.getElementById("secondary-tie-prev-btn");
+  const nextBtn = document.getElementById("secondary-tie-next-btn");
+
+  titleEl.textContent = `複試同分人工排序 — ${item.subjectName}（${item.subjectCode}）`;
+  if (tieSubjects.length > 1) {
+    progressEl.textContent = `第 ${currentIdx + 1} / ${tieSubjects.length} 科`;
+    progressEl.style.display = "inline-block";
+  } else {
+    progressEl.style.display = "none";
+  }
+
+  prevBtn.style.display = currentIdx > 0 ? "inline-flex" : "none";
+  const isLastSubject = currentIdx === tieSubjects.length - 1;
+  nextBtn.textContent = isLastSubject ? "確認送出" : "確認下一科";
+
+  const scored = scoredBySubject[item.subjectCode] || [];
+  bodyEl.innerHTML = item.groups
+    .map((group, groupIdx) => {
+      const members = scored.slice(group.startIdx, group.startIdx + group.count);
+      const firstRank = getSecondaryRankLabel(group.startIdx, item.admitted, item.waitlist);
+      const lastRank = getSecondaryRankLabel(group.startIdx + group.count - 1, item.admitted, item.waitlist);
+      const rangeText = firstRank === lastRank ? firstRank : `${firstRank} ～ ${lastRank}`;
+
+      const rowsHtml = members
+        .map((a, i) => {
+          const globalIdx = group.startIdx + i;
+          const rankLabel = getSecondaryRankLabel(globalIdx, item.admitted, item.waitlist);
+          const rankBadgeClass = getSecondaryRankBadgeClass(rankLabel);
+          const prelimText = a.prelim_score !== null && a.prelim_score !== undefined ? `${a.prelim_score} 分` : "-";
+
+          return `
+            <div
+              draggable="true"
+              ondragstart="onSecondaryTieDragStart(${groupIdx}, ${i})"
+              ondragover="onSecondaryTieDragOver(event)"
+              ondrop="onSecondaryTieDrop(event, ${groupIdx}, ${i})"
+              style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; cursor: grab;"
+            >
+              <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+                <span title="拖曳調整順序" style="color: #94a3b8; font-size: 14px; user-select: none;">⋮⋮</span>
+                <span class="badge ${rankBadgeClass}" style="min-width: 56px; text-align: center; font-size: 12px;">${rankLabel}</span>
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                  <div style="font-weight: 700; color: #0f172a; font-size: 14px;">
+                    ${a.name}
+                    <span style="font-family: monospace; font-weight: 500; color: #64748b; font-size: 12.5px; margin-left: 6px;">${a.ticket_no}</span>
+                  </div>
+                  <div style="font-size: 12px; color: #64748b;">
+                    複試：<strong style="color: #0f766e;">${a.secondary_score} 分</strong> ｜ 初試參考：${prelimText}
+                  </div>
+                </div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+                <button
+                  type="button"
+                  class="btn btn-outline"
+                  style="padding: 4px 8px; font-size: 12px;"
+                  ${i === 0 ? "disabled" : ""}
+                  onclick="moveSecondaryTieItem(${groupIdx}, ${i}, -1)"
+                  title="上移"
+                >↑</button>
+                <button
+                  type="button"
+                  class="btn btn-outline"
+                  style="padding: 4px 8px; font-size: 12px;"
+                  ${i === members.length - 1 ? "disabled" : ""}
+                  onclick="moveSecondaryTieItem(${groupIdx}, ${i}, 1)"
+                  title="下移"
+                >↓</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      return `
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+            <span style="font-size: 13.5px; font-weight: 700; color: #0f172a;">同分分數：${group.score} 分（共 ${group.count} 人）</span>
+            <span style="font-size: 12px; color: #475569;">影響名次：<strong>${rangeText}</strong></span>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            ${rowsHtml}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+// 上移／下移同分組別內的考生順序
+function moveSecondaryTieItem(groupIdx, itemIdx, delta) {
+  if (!secondaryTieState) return;
+  const item = secondaryTieState.tieSubjects[secondaryTieState.currentIdx];
+  const group = item?.groups[groupIdx];
+  if (!group) return;
+
+  const targetIdx = itemIdx + delta;
+  if (targetIdx < 0 || targetIdx >= group.count) return;
+
+  const scored = secondaryTieState.scoredBySubject[item.subjectCode];
+  const fromGlobal = group.startIdx + itemIdx;
+  const toGlobal = group.startIdx + targetIdx;
+  const temp = scored[fromGlobal];
+  scored[fromGlobal] = scored[toGlobal];
+  scored[toGlobal] = temp;
+
+  renderSecondaryTieModal();
+}
+
+// 拖曳排序：開始拖曳
+function onSecondaryTieDragStart(groupIdx, itemIdx) {
+  if (!secondaryTieState) return;
+  secondaryTieState.dragInfo = { groupIdx, itemIdx };
+}
+
+// 拖曳排序：允許放置
+function onSecondaryTieDragOver(event) {
+  event.preventDefault();
+}
+
+// 拖曳排序：放下並重新排列該同分組別
+function onSecondaryTieDrop(event, groupIdx, targetItemIdx) {
+  event.preventDefault();
+  if (!secondaryTieState || !secondaryTieState.dragInfo) return;
+  const { groupIdx: fromGroupIdx, itemIdx: fromItemIdx } = secondaryTieState.dragInfo;
+  secondaryTieState.dragInfo = null;
+
+  if (fromGroupIdx !== groupIdx || fromItemIdx === targetItemIdx) return;
+  const item = secondaryTieState.tieSubjects[secondaryTieState.currentIdx];
+  const group = item?.groups[groupIdx];
+  if (!group) return;
+
+  const scored = secondaryTieState.scoredBySubject[item.subjectCode];
+  const [moved] = scored.splice(group.startIdx + fromItemIdx, 1);
+  scored.splice(group.startIdx + targetItemIdx, 0, moved);
+
+  renderSecondaryTieModal();
+}
+
+// 返回上一科同分排序
+function prevSecondaryTieSubject() {
+  if (!secondaryTieState || secondaryTieState.currentIdx <= 0) return;
+  secondaryTieState.currentIdx -= 1;
+  renderSecondaryTieModal();
+}
+
+// 取消同分排序並回到複試錄取人數設定彈窗
+function cancelSecondaryTieModal() {
+  const tieModal = document.getElementById("secondary-tie-modal");
+  if (tieModal) tieModal.style.display = "none";
+  secondaryTieState = null;
+
+  const quotaModal = document.getElementById("result-quota-modal");
+  if (quotaModal) quotaModal.style.display = "flex";
+}
+
+// 點擊「確認下一科」或「確認送出」
+async function handleSecondaryTieNextOrSubmit() {
+  if (!secondaryTieState) return;
+  const isLastSubject = secondaryTieState.currentIdx === secondaryTieState.tieSubjects.length - 1;
+  if (!isLastSubject) {
+    secondaryTieState.currentIdx += 1;
+    renderSecondaryTieModal();
+    return;
+  }
+
+  const { quotas, scoredBySubject } = secondaryTieState;
+  await finalizeSecondaryResults(quotas, scoredBySubject);
+}
+
+// 依最終排序（含人工排序結果）寫入複試結果並送回後端儲存
+async function finalizeSecondaryResults(quotas, scoredBySubject) {
+  const bySubject = {};
+  issuedApplicants.forEach((a) => {
+    if (!bySubject[a.subject_code]) bySubject[a.subject_code] = [];
+    bySubject[a.subject_code].push(a);
+  });
+
+  Object.entries(bySubject).forEach(([subjectCode, list]) => {
+    const { admitted = 0, waitlist = 0 } = quotas[subjectCode] || {};
+    const scored = scoredBySubject[subjectCode] || [];
+
+    scored.forEach((a, idx) => {
+      a.secondary_result = getSecondaryRankLabel(idx, admitted, waitlist);
+    });
+    list
+      .filter((a) => a.prelim_result !== "錄取複試" || a.secondary_score === null || a.secondary_score === undefined)
+      .forEach((a) => {
+        a.secondary_result = "";
+      });
+  });
+
+  const resultMap = {};
+  issuedApplicants.forEach((a) => {
+    resultMap[a.ticket_no] = a.secondary_result || "";
+  });
+
+  const res = await fetch(`/api/admin/update-secondary-results/${eventCode}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(resultMap),
+  });
+  const data = await res.json();
+
+  // 無論成功或失敗，皆依後端回傳的最新複試結果覆蓋並重新渲染
+  if (data.secondary_results && typeof data.secondary_results === "object") {
+    issuedApplicants.forEach((a) => {
+      if (Object.prototype.hasOwnProperty.call(data.secondary_results, a.ticket_no)) {
+        a.secondary_result = data.secondary_results[a.ticket_no];
+      }
+    });
+    renderSessionApplicants();
+  }
+
+  if (!data.ok) {
+    alert(data.error || "更新複試結果失敗");
+    return;
+  }
+
+  const tieModal = document.getElementById("secondary-tie-modal");
+  if (tieModal) tieModal.style.display = "none";
+  secondaryTieState = null;
 
   renderSessionApplicants();
   closeResultQuotaModal();
@@ -824,6 +1169,11 @@ function cancelUnissuedNoteEditMode() {
   renderUnissuedApplicants();
 }
 
+// 取得尚未配發准考證考生的唯一報名編號（優先讀取 application_id，並相容舊欄位 applicant_id）
+function getUnissuedAppId(a) {
+  return String(a?.application_id ?? a?.applicant_id ?? "");
+}
+
 // 更新尚未配發准考證名單右上角按鈕
 function renderUnissuedHeaderButtons() {
   const container = document.getElementById("unissued-header-actions");
@@ -839,9 +1189,73 @@ function renderUnissuedHeaderButtons() {
 
   container.innerHTML = `
     <button class="btn btn-outline" style="font-size: 13px; padding: 6px 12px;" onclick="enterUnissuedNoteEditMode()">輸入備註</button>
+    <button class="btn btn-success" style="font-size: 13px; padding: 6px 12px;" onclick="openPaymentNoteSelectModal()">依繳費備註勾選考生</button>
     <button class="btn btn-success" style="font-size: 13px; padding: 6px 14px;" onclick="issueTicketsToSelectedApplicants()">為勾選考生配發准考證</button>
     <button class="btn" style="font-size: 13px; padding: 6px 12px; background: #fef3c7; color: #b45309; border: 1px solid #fde68a;" onclick="exportSelectedResumes('unissued')">匯出勾選考生履歷表</button>
   `;
+}
+
+// 開啟「依繳費備註勾選考生」彈窗
+function openPaymentNoteSelectModal() {
+  const modal = document.getElementById("payment-note-select-modal");
+  const textarea = document.getElementById("payment-note-select-textarea");
+  const submitBtn = document.getElementById("payment-note-select-submit-btn");
+  if (textarea) textarea.value = "";
+  if (submitBtn) {
+    submitBtn.textContent = selectedUnissuedIds.size > 0 ? "確認補充勾選以上考生" : "確認勾選";
+  }
+  if (modal) modal.style.display = "flex";
+  if (textarea) textarea.focus();
+}
+
+// 關閉「依繳費備註勾選考生」彈窗
+function closePaymentNoteSelectModal() {
+  const modal = document.getElementById("payment-note-select-modal");
+  if (modal) modal.style.display = "none";
+}
+
+// 解析貼上的繳費備註（全形數字轉半形、移除空白與逗號等非數字字元）並自動勾選對應 application_id
+function applyPaymentNoteSelection() {
+  const textarea = document.getElementById("payment-note-select-textarea");
+  if (!textarea) return;
+
+  // 將全形數字（０-９）轉為半形數字（0-9）
+  const halfWidthText = textarea.value.replace(/[\uFF10-\uFF19]/g, (ch) =>
+    String.fromCharCode(ch.charCodeAt(0) - 0xfee0)
+  );
+
+  // 依換行、空白、全半形逗號、頓號或分號切分後，僅保留數字並去除空值與重複項
+  const parsedIds = Array.from(
+    new Set(
+      halfWidthText
+        .split(/[\s,，、;；]+/)
+        .map((token) => token.replace(/\D/g, ""))
+        .filter(Boolean)
+    )
+  );
+
+  if (parsedIds.length === 0) {
+    alert("請輸入至少一筆數字代號。");
+    return;
+  }
+
+  const unissuedIdSet = new Set(unissuedApplicants.map((a) => getUnissuedAppId(a)));
+  const notFoundIds = [];
+
+  parsedIds.forEach((id) => {
+    if (unissuedIdSet.has(id)) {
+      selectedUnissuedIds.add(id);
+    } else {
+      notFoundIds.push(id);
+    }
+  });
+
+  closePaymentNoteSelectModal();
+  renderUnissuedApplicants();
+
+  if (notFoundIds.length > 0) {
+    alert(`未找到 ${notFoundIds.join("、")}`);
+  }
 }
 
 // 尚未配發名單備註輸入按 Enter 跳下一筆
@@ -860,14 +1274,14 @@ async function saveUnissuedNotes() {
   const inputs = Array.from(document.querySelectorAll("#session-unissued-tbody input.unissued-note-input"));
   inputs.forEach((el) => {
     const note = el.value.trim();
-    const target = unissuedApplicants.find((a) => a.applicant_id === el.dataset.applicantId);
+    const target = unissuedApplicants.find((a) => getUnissuedAppId(a) === el.dataset.applicantId);
     if (target) target.note = note;
   });
 
   // 建立整份尚未配發名單的「申請編號: 備註」鍵值對字典
   const noteMap = {};
   unissuedApplicants.forEach((a) => {
-    noteMap[a.applicant_id] = a.note || "";
+    noteMap[getUnissuedAppId(a)] = a.note || "";
   });
 
   const res = await fetch(`/api/admin/update-event-notes/${eventCode}`, {
@@ -880,8 +1294,9 @@ async function saveUnissuedNotes() {
   // 無論成功或失敗，皆依後端回傳的最新備註覆蓋並重新渲染
   if (data.notes && typeof data.notes === "object") {
     unissuedApplicants.forEach((a) => {
-      if (Object.prototype.hasOwnProperty.call(data.notes, a.applicant_id)) {
-        a.note = data.notes[a.applicant_id];
+      const appId = getUnissuedAppId(a);
+      if (Object.prototype.hasOwnProperty.call(data.notes, appId)) {
+        a.note = data.notes[appId];
       }
     });
     renderUnissuedApplicants();
@@ -940,7 +1355,7 @@ function renderUnissuedApplicants() {
               <input
                 type="text"
                 class="unissued-note-input"
-                data-applicant-id="${a.applicant_id}"
+                data-applicant-id="${getUnissuedAppId(a)}"
                 value="${a.note || ""}"
                 placeholder="輸入備註..."
                 onkeydown="handleUnissuedNoteKeydown(event, ${idx})"
@@ -977,11 +1392,12 @@ function renderUnissuedApplicants() {
   }
 
   tbody.innerHTML = filtered
-    .map(
-      (a) => `
+    .map((a) => {
+      const appId = getUnissuedAppId(a);
+      return `
         <tr>
           <td style="padding: 12px 8px; text-align: center;">
-            <input type="checkbox" class="unissued-checkbox" value="${a.applicant_id}" ${selectedUnissuedIds.has(a.applicant_id) ? "checked" : ""} onchange="syncUnissuedSelectionState()" style="cursor: pointer; width: 16px; height: 16px;" />
+            <input type="checkbox" class="unissued-checkbox" value="${appId}" ${selectedUnissuedIds.has(appId) ? "checked" : ""} onchange="syncUnissuedSelectionState()" style="cursor: pointer; width: 16px; height: 16px;" />
           </td>
           <td style="padding: 12px 8px; text-align: left; font-weight: 600; color: #0f172a;">${a.name}</td>
           <td style="padding: 12px 8px; text-align: center; font-family: monospace;">${a.id_number}</td>
@@ -991,8 +1407,8 @@ function renderUnissuedApplicants() {
           <td style="padding: 12px 8px; text-align: center;"><button class="btn btn-outline" style="font-size: 12px; padding: 4px 10px; white-space: nowrap;" onclick="window.location.href='/${eventCode}/locked_profile/${a.user_id}'">查看履歷</button></td>
           <td style="padding: 12px 8px; text-align: left; font-size: 12.5px; color: #475569;">${a.note || "-"}</td>
         </tr>
-      `
-    )
+      `;
+    })
     .join("");
 
   syncUnissuedSelectionState();
@@ -1048,6 +1464,10 @@ async function issueTicketsToSelectedApplicants() {
     return;
   }
 
+  if (!window.confirm("確認為已勾選的考生配發准考證？")) {
+    return;
+  }
+
   const res = await fetch(`/api/admin/issue-tickets/${eventCode}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1091,9 +1511,11 @@ async function exportSelectedResumes(listType) {
   }
 
   const sourceList = listType === "issued" ? issuedApplicants : unissuedApplicants;
-  const keyField = listType === "issued" ? "ticket_no" : "applicant_id";
   const targets = selectedKeys.map((key) => {
-    const found = sourceList.find((a) => String(a[keyField]) === String(key));
+    const found =
+      listType === "issued"
+        ? sourceList.find((a) => String(a.ticket_no) === String(key))
+        : sourceList.find((a) => getUnissuedAppId(a) === String(key));
     return {
       id: found ? String(found.user_id) : String(key),
       event: String(eventCode),

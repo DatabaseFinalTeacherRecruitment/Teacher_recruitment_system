@@ -318,7 +318,7 @@ def get_event_applicants_from_db(event_code: str) -> dict:
     unissued = [
         {
             "user_id": "5",
-            "applicant_id": "APP11402005",
+            "application_id": "11",
             "name": "黃俊傑",
             "id_number": "E125678901",
             "subject_code": "CM",
@@ -329,7 +329,7 @@ def get_event_applicants_from_db(event_code: str) -> dict:
         },
         {
             "user_id": "6",
-            "applicant_id": "APP11402006",
+            "application_id": "16",
             "name": "劉佳穎",
             "id_number": "N226789012",
             "subject_code": "MA",
@@ -1164,7 +1164,7 @@ def issue_tickets_to_db(event_code: str, applicants: list) -> dict:
     target_set = set(str(x) for x in applicants)
 
     for cand in current["unissued"]:
-        if str(cand.get("applicant_id")) in target_set:
+        if str(cand.get("application_id") or cand.get("applicant_id") or "") in target_set:
             subj = cand.get("subject_code", "XX")
             existing_same_subj = sum(1 for item in issued if item.get("subject_code") == subj)
             ticket_no = f"{event_code}{subj}{existing_same_subj + 1:03d}"

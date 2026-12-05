@@ -94,7 +94,7 @@
                 <div style="font-size: 13px; font-weight: 700; color: #334155;">關鍵試務期程與線上查詢公告時間軸</div>
                 <span style="font-size: 11.5px; color: #64748b;">依目前時間動態顯示進度；查詢項目須「時間到達 且 資料已就緒」方可對外查詢</span>
               </div>
-              <div id="event-unified-timeline" style="display: flex; flex-direction: column;">
+              <div id="event-unified-timeline" style="display: flex; flex-direction: column; overflow-x: auto;">
                 <!-- 動態由 JavaScript 依時間順序渲染 9 個節點 -->
               </div>
             </div>
@@ -103,7 +103,7 @@
           <!-- 共用篩選工具列：同時篩選「已配發」與「尚未配發」准考證考生名單 -->
           <div class="section-card" style="margin-bottom: 18px; padding: 14px 20px;">
             <div class="filter-toolbar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0;">
-              <div style="display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;">
+              <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                 <label style="font-size: 13px; font-weight: 600; color: #475569; white-space: nowrap;">招考科別：</label>
                 <select id="session-subject-filter" onchange="renderAllApplicantTables()" style="width: auto; height: 36px; padding: 6px 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff; font-size: 13.5px; color: #334155; cursor: pointer;">
                   <option value="ALL">全部招考科別</option>
@@ -113,7 +113,7 @@
                   id="session-applicant-search"
                   placeholder="搜尋姓名、身分證號、准考證號..."
                   oninput="renderAllApplicantTables()"
-                  style="width: 260px; height: 36px; padding: 6px 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff; font-size: 13.5px; color: #1e293b;"
+                  style="width: 100%; max-width: 260px; height: 36px; padding: 6px 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff; font-size: 13.5px; color: #1e293b;"
                 />
               </div>
               <div style="font-size: 13.5px; color: #475569; white-space: nowrap;" id="session-applicant-stats-text">
@@ -177,6 +177,9 @@
               <div id="unissued-header-actions" class="header-actions" style="display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-left: auto;">
                 <button class="btn btn-outline" style="font-size: 13px; padding: 6px 12px;" onclick="enterUnissuedNoteEditMode()">
                   輸入備註
+                </button>
+                <button class="btn btn-success" style="font-size: 13px; padding: 6px 12px;" onclick="openPaymentNoteSelectModal()">
+                  依繳費備註勾選考生
                 </button>
                 <button class="btn btn-success" style="font-size: 13px; padding: 6px 14px;" onclick="issueTicketsToSelectedApplicants()">
                   為勾選考生配發准考證
@@ -281,6 +284,35 @@
             <button type="submit" class="btn btn-primary" style="padding: 8px 18px;">確認並更新結果</button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- ================= 依繳費備註勾選考生 彈窗 (Modal) ================= -->
+    <div id="payment-note-select-modal" class="modal-backdrop">
+      <div class="modal-content" style="max-width: 520px; width: 100%; padding: 24px;">
+        <div class="modal-header" style="padding: 0 0 14px 0;">
+          <div>
+            <h3 style="margin: 0; font-size: 18px; color: #0f172a;">依繳費備註勾選考生</h3>
+            <p style="font-size: 12.5px; color: #64748b; margin: 4px 0 0 0;">
+              貼上繳費備註代號（application_id），系統將自動轉為半形數字並勾選對應考生。
+            </p>
+          </div>
+          <button type="button" class="modal-close-btn" onclick="closePaymentNoteSelectModal()">&times;</button>
+        </div>
+
+        <div style="margin-top: 16px;">
+          <textarea
+            id="payment-note-select-textarea"
+            rows="10"
+            placeholder="請貼上繳費備註代號（可直接從 Excel 貼上），例如：&#10;11&#10;16&#10;17"
+            style="width: 100%; min-height: 220px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; font-family: monospace; font-size: 14px; line-height: 1.6; resize: vertical;"
+          ></textarea>
+        </div>
+
+        <div style="margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px;">
+          <button type="button" class="btn btn-outline" onclick="closePaymentNoteSelectModal()">取消</button>
+          <button type="button" id="payment-note-select-submit-btn" class="btn btn-primary" style="padding: 8px 18px;" onclick="applyPaymentNoteSelection()">確認勾選</button>
+        </div>
       </div>
     </div>
 

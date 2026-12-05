@@ -147,14 +147,12 @@ def add_subject():
 
 
 ### 測試
-def update_subject_to_db(old_code: str, new_code: str, new_name: str) -> dict:
+def update_subject_to_db(code: str, new_name: str) -> dict:
     """
-    修改資料庫中既有招考科別的代碼或名稱（待後端實作，目前為測試用）
-    注意：修改 subject_id 或名稱時，所有關聯資料表須同步連動更新 (ON UPDATE CASCADE)。
+    修改資料庫中既有招考科別的名稱（科別代碼不可修改；待後端實作，目前為測試用）
 
     Args:
-        old_code: 原本的科別代碼。
-        new_code: 修改後的科別代碼（大寫）。
+        code: 科別代碼。
         new_name: 修改後的科別名稱。
 
     Returns:
@@ -163,16 +161,13 @@ def update_subject_to_db(old_code: str, new_code: str, new_name: str) -> dict:
             - error (str): 失敗原因或錯誤訊息；成功時為空字串 ""。
             - subjects (list[dict]): 資料庫目前最新的全部科別列表（即使失敗仍須回傳現值）。
     """
-    print(f"將科別 {old_code} 修改為：{new_code}（{new_name}）")
+    print(f"將科別 {code} 名稱修改為：{new_name}")
     subjects = get_all_subject_data_from_db()
-    if new_code != old_code and any(s["code"] == new_code for s in subjects):
-        return {"success": False, "error": f"科別代碼 {new_code} 已存在", "subjects": subjects}
 
-    target = next((s for s in subjects if s["code"] == old_code), None)
+    target = next((s for s in subjects if s["code"] == code), None)
     if target is None:
         return {"success": False, "error": "找不到要修改的科別代碼", "subjects": subjects}
 
-    target["code"] = new_code
     target["name"] = new_name
     return {"success": True, "error": "", "subjects": subjects}
 
@@ -180,11 +175,10 @@ def update_subject_to_db(old_code: str, new_code: str, new_name: str) -> dict:
 @subjects_bp.route("/api/admin/update-subject", methods=["POST"])
 def update_subject():
     """
-    修改既有招考科別的代碼或名稱
+    修改既有招考科別的名稱（科別代碼不可修改）
 
     Request JSON:
-        old_code: 原本的科別代碼。
-        new_code: 修改後的科別代碼（自動轉大寫）。
+        code: 科別代碼。
         new_name: 修改後的科別名稱。
 
     Returns:
@@ -195,17 +189,16 @@ def update_subject():
         return_json = {"ok": False, "error": "未授權存取", "subjects": []}
         return jsonify(return_json), 401
 
-    # 獲取修改的科別代碼與名稱
+    # 獲取科別代碼與修改後的科別名稱
     data = request.get_json(silent=True) or {}
-    old_code = (data.get("old_code") or "").strip()
-    new_code = (data.get("new_code") or "").strip().upper()
+    code = (data.get("code") or "").strip().upper()
     new_name = (data.get("new_name") or "").strip()
-    if not new_code or not new_name:
+    if not code or not new_name:
         return_json = {"ok": False, "error": "科別代碼與科別名稱不可為空", "subjects": get_all_subject_data_from_db()}
         return jsonify(return_json), 400
 
     # 對伺服器進行修改
-    result = update_subject_to_db(old_code, new_code, new_name)
+    result = update_subject_to_db(code, new_name)
 
     # return
     return_json = {"ok": result["success"], "error": result["error"], "subjects": result["subjects"]}
