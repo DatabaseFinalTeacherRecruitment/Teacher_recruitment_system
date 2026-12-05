@@ -622,16 +622,28 @@ function openResultQuotaModal(mode) {
 
   if (mode === "prelim") {
     titleEl.textContent = "設定各科初試錄取門檻";
-    subtitleEl.textContent = "請輸入各科錄取進入複試的前 N 名人數（預設為各科名額的 8 倍）；若門檻處出現同分將提示是否同分增額錄取。";
+    subtitleEl.textContent = "請輸入各科錄取進入複試的前 N 名人數（預設為各科名額的 8 倍），或點選「全員逕行複試」讓該科全數進入複試。";
     bodyEl.innerHTML = currentEvent.subjects
       .map(
         (s) => `
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
             <span style="font-weight: 600; color: #0f172a; font-size: 14px;">${s.name}（${s.code}）</span>
-            <div style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #475569;">
-              <span>錄取前</span>
-              <input type="number" min="0" value="${s.quota * 8}" data-subject="${s.code}" class="quota-prelim-input" style="width: 72px; height: 32px; padding: 0 8px; text-align: center;" required />
-              <span>名進入複試</span>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #475569;">
+                <span>錄取前</span>
+                <input type="number" min="0" value="${s.quota * 8}" data-subject="${s.code}" class="quota-prelim-input" style="width: 72px; height: 32px; padding: 0 8px; text-align: center;" required />
+                <span>名進入複試</span>
+              </div>
+              <button
+                type="button"
+                class="btn btn-outline quota-direct-btn"
+                data-subject="${s.code}"
+                data-direct="false"
+                onclick="togglePrelimDirectPass(this)"
+                style="font-size: 12px; padding: 5px 10px; white-space: nowrap;"
+              >
+                全員逕行複試
+              </button>
             </div>
           </div>
         `
@@ -664,6 +676,32 @@ function openResultQuotaModal(mode) {
   modal.style.display = "flex";
 }
 
+// 切換單一科別的「全員逕行複試」狀態
+function togglePrelimDirectPass(btn) {
+  const isDirect = btn.dataset.direct === "true";
+  const nextDirect = !isDirect;
+  btn.dataset.direct = String(nextDirect);
+
+  const code = btn.dataset.subject;
+  const input = document.querySelector(`.quota-prelim-input[data-subject="${code}"]`);
+  if (input) {
+    input.disabled = nextDirect;
+    input.required = !nextDirect;
+  }
+
+  if (nextDirect) {
+    btn.style.background = "#0f766e";
+    btn.style.color = "#ffffff";
+    btn.style.borderColor = "#0f766e";
+    btn.textContent = "✓ 全員逕行複試";
+  } else {
+    btn.style.background = "";
+    btn.style.color = "";
+    btn.style.borderColor = "";
+    btn.textContent = "全員逕行複試";
+  }
+}
+
 // 關閉錄取門檻／標準設定彈窗
 function closeResultQuotaModal() {
   const modal = document.getElementById("result-quota-modal");
@@ -681,6 +719,13 @@ async function submitResultQuotas(event) {
       cutoffs[el.dataset.subject] = Number(el.value);
     });
 
+    const directSubjects = new Set();
+    document.querySelectorAll(".quota-direct-btn").forEach((btn) => {
+      if (btn.dataset.direct === "true") {
+        directSubjects.add(btn.dataset.subject);
+      }
+    });
+
     // 依各科初試分數由高到低排序，檢查錄取門檻是否出現同分並計算預計結果（未確認前不改動原資料）
     const bySubject = {};
     issuedApplicants.forEach((a) => {
@@ -692,6 +737,14 @@ async function submitResultQuotas(event) {
     const tieWarnings = [];
 
     Object.entries(bySubject).forEach(([subjectCode, list]) => {
+      // 若該科啟用「全員逕行複試」，不論是否有初試分數或分數高低，一律進入複試
+      if (directSubjects.has(subjectCode)) {
+        list.forEach((a) => {
+          proposedResults[a.ticket_no] = "錄取複試";
+        });
+        return;
+      }
+
       const limit = cutoffs[subjectCode] ?? 0;
       const subjectName = list[0]?.subject_name || subjectCode;
       const scored = list
@@ -762,6 +815,29 @@ async function submitResultQuotas(event) {
       alert(data.error || "更新初試結果失敗");
       return;
     }
+
+    // 彙整並提示各科的最低通過分數
+    const prelimSummaryLines = (currentEvent?.subjects || []).map((s) => {
+      const subjList = issuedApplicants.filter((a) => a.subject_code === s.code);
+      const passed = subjList.filter((a) => a.prelim_result === "錄取複試");
+      if (directSubjects.has(s.code)) {
+        return `・${s.name}：全員逕行複試（共 ${passed.length} 人進入複試）`;
+      }
+      const passedScores = passed
+        .map((a) => a.prelim_score)
+        .filter((v) => v !== null && v !== undefined && !Number.isNaN(Number(v)))
+        .map(Number);
+      if (passedScores.length === 0) {
+        return `・${s.name}：無通過人數`;
+      }
+      const minScore = Math.min(...passedScores);
+      return `・${s.name}：${minScore} 分（共 ${passed.length} 人進入複試）`;
+    });
+
+    renderSessionApplicants();
+    closeResultQuotaModal();
+    alert(`初試結果已更新！\n\n各科最低通過分數：\n${prelimSummaryLines.join("\n")}`);
+    return;
   } else if (activeQuotaModalType === "secondary") {
     const quotas = {};
     document.querySelectorAll(".quota-admitted-input").forEach((el) => {
@@ -1142,8 +1218,28 @@ async function finalizeSecondaryResults(quotas, scoredBySubject) {
   if (tieModal) tieModal.style.display = "none";
   secondaryTieState = null;
 
+  // 彙整並提示各科正取最低分數與備取最低分數
+  const secondarySummaryLines = (currentEvent?.subjects || []).map((s) => {
+    const subjList = issuedApplicants.filter((a) => a.subject_code === s.code);
+    const admittedScores = subjList
+      .filter((a) => String(a.secondary_result || "").startsWith("正取"))
+      .map((a) => a.secondary_score)
+      .filter((v) => v !== null && v !== undefined && !Number.isNaN(Number(v)))
+      .map(Number);
+    const waitlistScores = subjList
+      .filter((a) => String(a.secondary_result || "").startsWith("備取"))
+      .map((a) => a.secondary_score)
+      .filter((v) => v !== null && v !== undefined && !Number.isNaN(Number(v)))
+      .map(Number);
+
+    const admittedText = admittedScores.length > 0 ? `${Math.min(...admittedScores)} 分` : "無";
+    const waitlistText = waitlistScores.length > 0 ? `${Math.min(...waitlistScores)} 分` : "無";
+    return `・${s.name}：正取最低分數 ${admittedText} ｜ 備取最低分數 ${waitlistText}`;
+  });
+
   renderSessionApplicants();
   closeResultQuotaModal();
+  alert(`複試結果已更新！\n\n各科最低錄取分數：\n${secondarySummaryLines.join("\n")}`);
 }
 
 // 同時重新渲染「已配發」與「尚未配發」兩張考生名單
