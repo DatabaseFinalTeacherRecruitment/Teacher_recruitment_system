@@ -14,6 +14,11 @@ if (-not (Test-NetConnection 127.0.0.1 -Port 5433 -WarningAction SilentlyContinu
     Write-Error "PostgreSQL on port 5433 is not running."; exit 1
 }
 
+# Save a database snapshot first, so a broken test can be rolled back
+# (restore: .venv\Scripts\python scripts\db_snapshot.py restore <number>).
+& $python (Join-Path $PSScriptRoot "db_snapshot.py") save --label auto-before-remote-test
+if ($LASTEXITCODE -ne 0) { Write-Warning "Snapshot failed - continuing without one." }
+
 # Settings for the Flask processes started below (they inherit these).
 $env:FLASK_SITE_PASSCODE = $passcode
 $env:FLASK_BEHIND_HTTPS = "1"
