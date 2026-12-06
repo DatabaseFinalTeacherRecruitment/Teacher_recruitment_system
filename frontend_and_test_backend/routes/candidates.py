@@ -1,47 +1,20 @@
 from flask import Blueprint, jsonify, session
 
+import backend_bridge as bridge
+
 candidates_bp = Blueprint("candidates", __name__)
 
 
-### 測試
 def get_candidates_from_db() -> list:
     """
-    從資料庫取得全體註冊考生的摘要資料列表（待後端實作，目前為測試用假資料）
+    從資料庫取得全體註冊考生的摘要資料列表（已串接資料庫，見 backend_bridge.py）
 
     Returns:
         list[dict]: 強制必須回傳固定格式的考生摘要列表，每筆包含 user_id、name、id_number、
             phone、highest_education、cert_subjects、latest_experience、prelim_count、
             prelim_avg、secondary_count、secondary_avg；查無資料時回傳空列表 []。
     """
-    print("查詢全體註冊考生摘要列表")
-    return [
-        {
-            "user_id": "1",
-            "name": "林雅婷",
-            "id_number": "A223456789",
-            "phone": "0912-345-678",
-            "highest_education": "國立臺灣師範大學 國文研究所 (碩士)",
-            "cert_subjects": ["國文科"],
-            "latest_experience": "新北市立板橋高級中學 (代理教師)",
-            "prelim_count": 3,
-            "prelim_avg": 85.83,
-            "secondary_count": 3,
-            "secondary_avg": 89.83,
-        },
-        {
-            "user_id": "2",
-            "name": "林雅婷",
-            "id_number": "A223456789",
-            "phone": "0912-345-678",
-            "highest_education": "國立臺灣師範大學 國文研究所 (碩士)",
-            "cert_subjects": ["國文科", "數學科"],
-            "latest_experience": "新北市立板橋高級中學 (代理教師)",
-            "prelim_count": 0,
-            "prelim_avg": None,
-            "secondary_count": 0,
-            "secondary_avg": None,
-        },
-    ]
+    return bridge.get_candidates()
 
 
 @candidates_bp.route("/api/admin/get-candidates", methods=["GET"])

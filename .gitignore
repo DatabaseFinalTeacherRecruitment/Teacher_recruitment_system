@@ -34,3 +34,9 @@ Thumbs.db
 
 # ericlwc's
 Teacher_recruitment_system
+
+# HTTPS dev certificate and private key (backend/scripts/make_dev_cert.py)
+backend/certs/
+
+# Database snapshots (backend/scripts/db_snapshot.py) contain personal data and password hashes
+backend/db_snapshots/

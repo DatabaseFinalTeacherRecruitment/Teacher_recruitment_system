@@ -1,66 +1,18 @@
 from flask import Blueprint, jsonify, request, session
 
+import backend_bridge as bridge
+
 subjects_bp = Blueprint("subjects", __name__)
 
-### 測試
 def get_all_subject_data_from_db() -> list:
     """
-    從資料庫取得所有招考科別代碼與開缺次數列表（待後端實作，目前為測試用假資料）
+    從資料庫取得所有招考科別代碼與開缺次數列表（已串接資料庫，見 backend_bridge.py）
 
     Returns:
         list[dict]: 強制必須回傳固定格式的科別列表，每筆包含 code、name、count；
             查無資料時回傳空列表 []。
     """
-    print("查詢所有招考科別資料")
-    subject_data = [
-        {"code": "CH", "name": "國文科", "count": 2},
-        {"code": "EN", "name": "英文科", "count": 2},
-        {"code": "MA", "name": "數學科", "count": 2},
-        {"code": "HI", "name": "歷史科", "count": 1},
-        {"code": "GE", "name": "地理科", "count": 1},
-        {"code": "CS", "name": "公民與社會科", "count": 0},
-        {"code": "PY", "name": "物理科", "count": 1},
-        {"code": "CM", "name": "化學科", "count": 2},
-        {"code": "BI", "name": "生物科", "count": 1},
-        {"code": "ES", "name": "地球科學科", "count": 0},
-        {"code": "LT", "name": "生活科技科", "count": 0},
-        {"code": "IT", "name": "資訊科技科", "count": 1},
-        {"code": "MU", "name": "音樂科", "count": 0},
-        {"code": "AR", "name": "美術科", "count": 0},
-        {"code": "PA", "name": "表演藝術科", "count": 0},
-        {"code": "AL", "name": "藝術生活科", "count": 0},
-        {"code": "PE", "name": "體育科", "count": 0},
-        {"code": "HE", "name": "健康教育科", "count": 0},
-        {"code": "HN", "name": "健康與護理科", "count": 0},
-        {"code": "HO", "name": "家政科", "count": 0},
-        {"code": "SC", "name": "童軍科", "count": 0},
-        {"code": "GC", "name": "輔導科", "count": 0},
-        {"code": "LE", "name": "生命教育科", "count": 0},
-        {"code": "CP", "name": "生涯規劃科", "count": 0},
-        {"code": "LL", "name": "法律與生活科", "count": 0},
-        {"code": "EV", "name": "環境科學概論科", "count": 0},
-        {"code": "JA", "name": "第二外語-日語科", "count": 0},
-        {"code": "DE", "name": "第二外語-德語科", "count": 0},
-        {"code": "FR", "name": "第二外語-法語科", "count": 0},
-        {"code": "SP", "name": "第二外語-西班牙語科", "count": 0},
-        {"code": "RU", "name": "第二外語-俄語科", "count": 0},
-        {"code": "KO", "name": "第二外語-韓語科", "count": 0},
-        {"code": "MN", "name": "本土語文-閩南語文科", "count": 0},
-        {"code": "HK", "name": "本土語文-客家語文科", "count": 0},
-        {"code": "IL", "name": "本土語文-原住民族語文科", "count": 0},
-        {"code": "VN", "name": "新住民語文-越南語文科", "count": 0},
-        {"code": "ID", "name": "新住民語文-印尼語文科", "count": 0},
-        {"code": "TH", "name": "新住民語文-泰國語文科", "count": 0},
-        {"code": "MY", "name": "新住民語文-緬甸語文科", "count": 0},
-        {"code": "KH", "name": "新住民語文-柬埔寨語文科", "count": 0},
-        {"code": "TL", "name": "新住民語文-菲律賓語文科", "count": 0},
-        {"code": "MS", "name": "新住民語文-馬來西亞語文科", "count": 0},
-        {"code": "SE", "name": "特殊教育科 (身心障礙組)", "count": 0},
-        {"code": "GT", "name": "特殊教育科 (資賦優異組)", "count": 0},
-        {"code": "EL", "name": "小學教師", "count": 0},
-        {"code": "EC", "name": "幼教教師", "count": 0},
-    ]
-    return subject_data
+    return bridge.get_subjects()
 
 
 @subjects_bp.route("/api/subjects", methods=["GET"])
@@ -89,10 +41,9 @@ def get_subjects():
     return jsonify(return_json), 200
 
 
-### 測試
 def add_subject_to_db(code: str, name: str) -> dict:
     """
-    將新招考科別代碼與名稱寫入資料庫（待後端實作，目前為測試用）
+    將新招考科別代碼與名稱寫入資料庫（已串接資料庫，見 backend_bridge.py）
 
     Args:
         code: 新科別代碼（大寫）。
@@ -104,13 +55,7 @@ def add_subject_to_db(code: str, name: str) -> dict:
             - error (str): 失敗原因或錯誤訊息；成功時為空字串 ""。
             - subjects (list[dict]): 資料庫目前最新的全部科別列表（即使失敗仍須回傳現值）。
     """
-    print(f"新增科別至資料庫：{code}（{name}）")
-    subjects = get_all_subject_data_from_db()
-    if any(s["code"] == code for s in subjects):
-        return {"success": False, "error": f"科別代碼 {code} 已存在", "subjects": subjects}
-
-    subjects.append({"code": code, "name": name, "count": 0})
-    return {"success": True, "error": "", "subjects": subjects}
+    return bridge.add_subject(code, name)
 
 
 @subjects_bp.route("/api/admin/add-subject", methods=["POST"])
@@ -146,10 +91,9 @@ def add_subject():
     return jsonify(return_json), (200 if result["success"] else 400)
 
 
-### 測試
 def update_subject_to_db(code: str, new_name: str) -> dict:
     """
-    修改資料庫中既有招考科別的名稱（科別代碼不可修改；待後端實作，目前為測試用）
+    修改資料庫中既有招考科別的名稱（科別代碼不可修改；已串接資料庫，見 backend_bridge.py）
 
     Args:
         code: 科別代碼。
@@ -161,15 +105,7 @@ def update_subject_to_db(code: str, new_name: str) -> dict:
             - error (str): 失敗原因或錯誤訊息；成功時為空字串 ""。
             - subjects (list[dict]): 資料庫目前最新的全部科別列表（即使失敗仍須回傳現值）。
     """
-    print(f"將科別 {code} 名稱修改為：{new_name}")
-    subjects = get_all_subject_data_from_db()
-
-    target = next((s for s in subjects if s["code"] == code), None)
-    if target is None:
-        return {"success": False, "error": "找不到要修改的科別代碼", "subjects": subjects}
-
-    target["name"] = new_name
-    return {"success": True, "error": "", "subjects": subjects}
+    return bridge.update_subject(code, code, new_name)
 
 
 @subjects_bp.route("/api/admin/update-subject", methods=["POST"])
@@ -205,10 +141,9 @@ def update_subject():
     return jsonify(return_json), (200 if result["success"] else 400)
 
 
-### 測試
 def get_subject_events_from_db(subject_code: str) -> list:
     """
-    從資料庫取得指定科別曾開缺招考的場次列表（待後端實作，目前為測試用假資料）
+    從資料庫取得指定科別曾開缺招考的場次列表（已串接資料庫，見 backend_bridge.py）
 
     Args:
         subject_code: 科別代碼。
@@ -217,17 +152,7 @@ def get_subject_events_from_db(subject_code: str) -> list:
         list[dict]: 強制必須回傳固定格式的場次列表，每筆包含 code 與 title；
             查無資料時回傳空列表 []。
     """
-    print(f"查詢科別 {subject_code} 曾開缺招考的場次列表")
-    return [
-        {
-            "code": "11402",
-            "title": "114學年度代理教師甄選（一招）",
-        },
-        {
-            "code": "11402",
-            "title": "114學年度代理教師甄選（一招）",
-        },
-    ]
+    return bridge.get_subject_events(subject_code)
 
 
 @subjects_bp.route("/api/admin/get-subject-events/<subject_code>", methods=["GET"])

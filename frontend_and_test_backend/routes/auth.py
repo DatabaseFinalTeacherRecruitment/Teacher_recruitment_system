@@ -1,5 +1,7 @@
 from flask import Blueprint, jsonify, redirect, render_template, request, session, url_for
 
+import backend_bridge as bridge
+
 auth_bp = Blueprint("auth", __name__)
 
 
@@ -47,10 +49,9 @@ def admin_logout():
 # GET / POST 路由（管理員登入驗證）
 # ==============================================================================
 
-### 測試
 def admin_login_check_from_db(username: str, password: str) -> dict:
     """
-    驗證管理員帳號密碼（待後端實作，目前為測試用假資料）
+    驗證管理員帳號密碼（已串接資料庫，見 backend_bridge.py）
 
     Args:
         username: 管理員帳號。
@@ -61,14 +62,7 @@ def admin_login_check_from_db(username: str, password: str) -> dict:
             驗證成功回傳 {"success": True, "username": 管理員名稱}；
             驗證失敗回傳 {"success": False, "username": ""}。
     """
-    print(f"管理員嘗試登入：username={username}, password={password}")
-
-    if username == "qwer" and password == "qwer":
-        print(f"管理員登入成功：{username}")
-        return {"success": True, "username": username}
-    else:
-        print(f"管理員登入失敗：{username}")
-        return {"success": False, "username": ""}
+    return bridge.admin_login(username, password)
 
 
 @auth_bp.route("/admin_login", methods=["GET", "POST"])

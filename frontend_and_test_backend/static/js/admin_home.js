@@ -466,10 +466,7 @@ async function downloadCandidateResume(userId) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ targets: [{ id: String(userId), event: null }] }),
   });
-  const data = await res.json();
-  if (!data.ok) {
-    alert(data.error || "下載履歷失敗");
-  }
+  await downloadPdfResponse(res, "下載履歷失敗");
 }
 
 // ================= 建立新甄選場次 彈窗邏輯 =================
@@ -752,3 +749,31 @@ document.addEventListener("DOMContentLoaded", () => {
   const initialTab = new URLSearchParams(window.location.search).get("tab");
   if (initialTab) switchAdminTab(initialTab);
 });
+
+// 下載後端回傳的 PDF 履歷表；失敗時後端回傳 JSON 錯誤訊息
+async function downloadPdfResponse(res, fallbackError) {
+  const type = res.headers.get("Content-Type") || "";
+  if (!res.ok || !type.includes("pdf")) {
+    let msg = fallbackError;
+    try {
+      const data = await res.json();
+      msg = data.error || msg;
+    } catch (e) {
+      /* 非 JSON 回應時使用預設訊息 */
+    }
+    alert(msg);
+    return;
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get("Content-Disposition") || "";
+  const m = cd.match(/filename\*=UTF-8''([^;]+)/i) || cd.match(/filename="?([^";]+)"?/i);
+  const name = m ? decodeURIComponent(m[1]) : "履歷表.pdf";
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
