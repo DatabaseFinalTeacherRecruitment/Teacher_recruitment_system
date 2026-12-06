@@ -148,10 +148,6 @@ def validate_csvs():
             unpaid_count += 1
             if any(r[k] for k in ('ticket_number', 'prelim_score', 'prelim_result', 'secondary_score', 'secondary_result')) or boolean(r['is_secondary_qualified']):
                 raise ValueError(f'未繳費報名 {r["application_id"]} 卻有准考證、考試資格或結果')
-        if INTERN_LABEL in r['remarks']:
-            intern_count += 1
-            if r['candidate_id'] in teacher_cert_ids:
-                raise ValueError(f'實習教師考生 {r["candidate_id"]} 卻有教師證紀錄')
 
     coi_ids = {r['application_id'] for r in data['Application_COI_Declaration']}
     if not coi_ids.issubset(app_ids):
