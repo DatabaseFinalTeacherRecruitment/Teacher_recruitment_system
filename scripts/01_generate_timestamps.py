@@ -13,6 +13,8 @@
 5. 報名鎖定的版本 = 報名當下最新的版本。原始資料有 7 筆是「較晚的場次卻鎖定較舊的版本」，
    不可能發生，本程式會把它們改成當時最新的版本，並列出修改了哪幾筆。
 
+6. 准考證號碼依報名時間重新編號（場次+科別+4 位流水號），與系統配發規則一致。
+
 固定亂數種子，重跑結果相同。用法：
     python scripts/01_generate_timestamps.py          # 只顯示會改什麼
     python scripts/01_generate_timestamps.py --write  # 寫回 CSV
@@ -135,8 +137,11 @@ def main():
             p["updated_at"] = rand_between(rng, lo, hi)
             last_setup = p["updated_at"]
 
+    renumbered = renumber_tickets(apps)
     check(versions, apps_of, rows_of, reg)
+    check_tickets(apps)
 
+    print(f"准考證號碼依報名時間重編：{renumbered} 張號碼有變動。")
     print(f"個資版本 {len(profiles)} 筆、報名 {len(apps)} 筆、學經歷 "
           f"{sum(len(r) for _, r in hist.values())} 筆已排好時間。")
     print(f"修正鎖定版本 {len(fixed)} 筆（報名序號, 考生, 場次, 原版本 -> 新版本）：")
@@ -162,6 +167,39 @@ def main():
         head.insert(head.index("deleted_at"), "created_at")
         write(t, head, rows)
     print("已寫回 data/*.csv。")
+
+
+def renumber_tickets(apps) -> int:
+    """准考證號碼 = 場次代碼 + 科別代碼 + 4 位流水號，依報名時間先後編號（與系統配發規則相同）。
+
+    只重排「已經有准考證」的報名，不新增也不移除准考證；回傳號碼有變動的張數。
+    """
+    groups = defaultdict(list)
+    for a in apps:
+        if a["ticket_number"]:
+            groups[(a["session_id"], a["subject_id"])].append(a)
+    changed = 0
+    for (sid, subj), rows in groups.items():
+        rows.sort(key=lambda a: (a["applied_at"], int(a["application_id"])))
+        for i, a in enumerate(rows, 1):
+            new = f"{sid}{subj}{i:04d}"
+            changed += a["ticket_number"] != new
+            a["ticket_number"] = new
+    return changed
+
+
+def check_tickets(apps):
+    """自我檢查：同場次同科別的准考證號碼不重複，且號碼越大報名時間越晚。"""
+    seen = set()
+    groups = defaultdict(list)
+    for a in apps:
+        if a["ticket_number"]:
+            assert a["ticket_number"] not in seen, a
+            seen.add(a["ticket_number"])
+            groups[a["ticket_number"][:7]].append(a)
+    for rows in groups.values():
+        rows.sort(key=lambda a: a["ticket_number"])
+        assert all(x["applied_at"] <= y["applied_at"] for x, y in zip(rows, rows[1:])), rows[0]["ticket_number"]
 
 
 def check(versions, apps_of, rows_of, reg):
