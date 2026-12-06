@@ -545,13 +545,47 @@ async function saveIssuedEditMode() {
   }
 
   const mode = issuedEditMode; // "prelim" | "secondary"
+  const hadPrelimResults = issuedApplicants.some((a) => Boolean((a.prelim_result || "").trim()));
+  const hadSecondaryResults = issuedApplicants.some((a) => Boolean((a.secondary_result || "").trim()));
+  const hadExistingResults = mode === "prelim" ? hadPrelimResults : hadSecondaryResults;
+
+  // 先檢查是否有分數異動（尚未改動原資料，確保取消確認時不會異動名單）
+  const pendingScores = [];
+  let hasScoreChanged = false;
   inputs.forEach((el) => {
     const score = el.value === "" ? null : Number(el.value);
     const target = issuedApplicants.find((a) => a.ticket_no === el.dataset.ticket);
     if (target) {
-      if (mode === "prelim") target.prelim_score = score;
-      else target.secondary_score = score;
+      const prevScore = mode === "prelim" ? target.prelim_score : target.secondary_score;
+      const normalizedPrev = prevScore === "" || prevScore === undefined ? null : prevScore;
+      if (normalizedPrev !== score) {
+        hasScoreChanged = true;
+      }
+      pendingScores.push({ target, score });
     }
+  });
+
+  // 若修改分數會導致刪除既有初試結果或複試結果，送出前先跳出確認提示
+  if (hasScoreChanged) {
+    if (mode === "prelim" && (hadPrelimResults || hadSecondaryResults)) {
+      const clearedItems = [];
+      if (hadPrelimResults) clearedItems.push("「初試結果」");
+      if (hadSecondaryResults) clearedItems.push("「複試結果」");
+      const confirmed = window.confirm(
+        `修改初試成績將會刪除目前所有的${clearedItems.join("與")}，後續須重新設定錄取門檻。\n\n確認要儲存修改嗎？`
+      );
+      if (!confirmed) return;
+    } else if (mode === "secondary" && hadSecondaryResults) {
+      const confirmed = window.confirm(
+        `修改複試成績將會刪除目前所有的「複試結果」，後續須重新設定複試錄取標準。\n\n確認要儲存修改嗎？`
+      );
+      if (!confirmed) return;
+    }
+  }
+
+  pendingScores.forEach(({ target, score }) => {
+    if (mode === "prelim") target.prelim_score = score;
+    else target.secondary_score = score;
   });
 
   // 建立整份已配發准考證名單的「准考證號: 分數」鍵值對字典（未通過初試者複試分數固定為 null）
@@ -608,6 +642,15 @@ async function saveIssuedEditMode() {
 
   // 退出編輯模式並重新渲染表格，錄取門檻／標準改由對應按鈕獨立設定
   cancelIssuedEditMode();
+
+  // 若在已有結果的情況下修改了分數，提醒管理員重新輸入門檻／錄取名單
+  if (hasScoreChanged && hadExistingResults) {
+    if (mode === "prelim") {
+      alert("初試成績已修改，請重新輸入初試通過門檻。");
+    } else {
+      alert("複試成績已修改，請重新輸入錄取名單。");
+    }
+  }
 }
 
 // 開啟各科錄取門檻／標準設定彈窗（初試：進入複試前 N 名；複試：正取與備取人數）
@@ -651,29 +694,69 @@ function openResultQuotaModal(mode) {
       .join("");
   } else {
     titleEl.textContent = "設定各科複試錄取標準";
-    subtitleEl.textContent = "請輸入各科正取與備取人數（若影響錄取名次處出現同分，將開啟人工排序視窗）。";
+    subtitleEl.textContent = "請輸入各科正取與備取人數（預設備取人數與正取相同；若正取為 0，備取必須為 0）。";
     bodyEl.innerHTML = currentEvent.subjects
-      .map(
-        (s) => `
+      .map((s) => {
+        const defaultAdmitted = Number(s.quota) || 0;
+        const isZero = defaultAdmitted === 0;
+        return `
           <div style="display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 14px; padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
             <span style="font-weight: 600; color: #0f172a; font-size: 14px; line-height: 1;">${s.name}（${s.code}）</span>
             <div style="display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: #475569; margin: 0; padding: 0;">
               <span>正取</span>
-              <input type="number" min="0" value="${s.quota}" data-subject="${s.code}" class="quota-admitted-input" style="width: 60px; height: 32px; padding: 0 6px; text-align: center;" required />
+              <input
+                type="number"
+                min="0"
+                value="${defaultAdmitted}"
+                data-subject="${s.code}"
+                class="quota-admitted-input"
+                oninput="syncSecondaryQuotaInputs('${s.code}')"
+                onchange="syncSecondaryQuotaInputs('${s.code}')"
+                style="width: 60px; height: 32px; padding: 0 6px; text-align: center;"
+                required
+              />
               <span>名</span>
             </div>
             <div style="display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: #475569; margin: 0; padding: 0;">
               <span>備取</span>
-              <input type="number" min="0" value="1" data-subject="${s.code}" class="quota-waitlist-input" style="width: 60px; height: 32px; padding: 0 6px; text-align: center;" required />
+              <input
+                type="number"
+                min="0"
+                value="${defaultAdmitted}"
+                data-subject="${s.code}"
+                class="quota-waitlist-input"
+                ${isZero ? 'disabled title="正取人數為 0 時，備取人數必須為 0"' : ""}
+                style="width: 60px; height: 32px; padding: 0 6px; text-align: center;${isZero ? " background: #f1f5f9;" : ""}"
+                required
+              />
               <span>名</span>
             </div>
           </div>
-        `
-      )
+        `;
+      })
       .join("");
   }
 
   modal.style.display = "flex";
+}
+
+// 當複試正取人數設為 0 時，自動將該科備取人數歸 0 並鎖定不可修改
+function syncSecondaryQuotaInputs(subjectCode) {
+  const admittedEl = document.querySelector(`.quota-admitted-input[data-subject="${subjectCode}"]`);
+  const waitEl = document.querySelector(`.quota-waitlist-input[data-subject="${subjectCode}"]`);
+  if (!admittedEl || !waitEl) return;
+
+  const admittedVal = admittedEl.value === "" ? null : Number(admittedEl.value);
+  if (admittedVal === 0) {
+    waitEl.value = "0";
+    waitEl.disabled = true;
+    waitEl.style.background = "#f1f5f9";
+    waitEl.title = "正取人數為 0 時，備取人數必須為 0";
+  } else {
+    waitEl.disabled = false;
+    waitEl.style.background = "";
+    waitEl.removeAttribute("title");
+  }
 }
 
 // 切換單一科別的「全員逕行複試」狀態
@@ -785,6 +868,26 @@ async function submitResultQuotas(event) {
       if (!confirmed) return;
     }
 
+    // 檢查是否有「已有複試成績」的考生因新門檻變成未進入複試，若有則先跳出提示確認是否刪除其複試成績
+    const affectedSecondaryApplicants = issuedApplicants.filter((a) => {
+      const hasSecondaryScore =
+        a.secondary_score !== null && a.secondary_score !== undefined && a.secondary_score !== "";
+      const willPassPrelim = (proposedResults[a.ticket_no] ?? "") === "錄取複試";
+      return hasSecondaryScore && !willPassPrelim;
+    });
+
+    const hadSecondaryResults = issuedApplicants.some((a) => Boolean((a.secondary_result || "").trim()));
+    if (affectedSecondaryApplicants.length > 0) {
+      const affectedLines = affectedSecondaryApplicants.map(
+        (a) => `${a.ticket_no} ${a.subject_name} ${a.name}`
+      );
+      const secondaryResultNote = hadSecondaryResults ? "，並連動刪除目前所有的「複試結果」" : "";
+      const confirmDeleteSecondary = window.confirm(
+        `修改初試通過門檻後，以下考生將變成未進入複試，將刪除以下考生的複試成績${secondaryResultNote}：\n\n${affectedLines.join("\n")}\n\n確認送出嗎？`
+      );
+      if (!confirmDeleteSecondary) return;
+    }
+
     issuedApplicants.forEach((a) => {
       a.prelim_result = proposedResults[a.ticket_no] ?? "";
     });
@@ -816,6 +919,42 @@ async function submitResultQuotas(event) {
       return;
     }
 
+    // 若有考生因未進入複試而須刪除複試成績，同步清空其複試分數並送回後端更新
+    if (affectedSecondaryApplicants.length > 0) {
+      const secondaryScoreMap = {};
+      issuedApplicants.forEach((a) => {
+        if (a.prelim_result !== "錄取複試") {
+          a.secondary_score = null;
+          a.secondary_result = "";
+        }
+        secondaryScoreMap[a.ticket_no] = a.secondary_score;
+      });
+
+      const secRes = await fetch(`/api/admin/update-secondary-scores/${eventCode}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(secondaryScoreMap),
+      });
+      const secData = await secRes.json();
+
+      if (secData.secondary_scores && typeof secData.secondary_scores === "object") {
+        issuedApplicants.forEach((a) => {
+          if (Object.prototype.hasOwnProperty.call(secData.secondary_scores, a.ticket_no)) {
+            a.secondary_score = secData.secondary_scores[a.ticket_no];
+          }
+          if (secData.secondary_results && Object.prototype.hasOwnProperty.call(secData.secondary_results, a.ticket_no)) {
+            a.secondary_result = secData.secondary_results[a.ticket_no];
+          }
+        });
+      }
+
+      if (!secData.ok) {
+        alert(secData.error || "清除未進入複試考生的複試成績失敗");
+        renderSessionApplicants();
+        return;
+      }
+    }
+
     // 彙整並提示各科的最低通過分數
     const prelimSummaryLines = (currentEvent?.subjects || []).map((s) => {
       const subjList = issuedApplicants.filter((a) => a.subject_code === s.code);
@@ -840,14 +979,26 @@ async function submitResultQuotas(event) {
     return;
   } else if (activeQuotaModalType === "secondary") {
     const quotas = {};
+    let invalidZeroRuleSubject = null;
     document.querySelectorAll(".quota-admitted-input").forEach((el) => {
       const code = el.dataset.subject;
       const waitEl = document.querySelector(`.quota-waitlist-input[data-subject="${code}"]`);
+      const admitted = Number(el.value);
+      const waitlist = waitEl ? Number(waitEl.value) : 0;
+      if (admitted === 0 && waitlist !== 0 && !invalidZeroRuleSubject) {
+        const subjectMeta = (currentEvent?.subjects || []).find((s) => s.code === code);
+        invalidZeroRuleSubject = subjectMeta ? subjectMeta.name : code;
+      }
       quotas[code] = {
-        admitted: Number(el.value),
-        waitlist: waitEl ? Number(waitEl.value) : 0,
+        admitted,
+        waitlist: admitted === 0 ? 0 : waitlist,
       };
     });
+
+    if (invalidZeroRuleSubject) {
+      alert(`「${invalidZeroRuleSubject}」的正取人數為 0，備取人數也必須為 0。`);
+      return;
+    }
 
     // 依各科整理通過初試且有複試分數的考生，並偵測是否出現影響正取／備取名次的同分
     const bySubject = {};
