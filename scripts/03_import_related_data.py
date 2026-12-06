@@ -93,7 +93,11 @@ def validate_csvs():
         and r['edu_status'] == '畢業'
         and r['graduation_year_month'] and r['graduation_year_month'] < '202609'
     }
-    raise ValueError(f'有 {len(candidates-graduated)} 位考生在 2026/9/1 前尚未取得學士或副學士')
+    missing = candidates - graduated
+    if len(missing) > 0:
+        raise ValueError(
+            f'有 {len(missing)} 位考生在 2026/9/1 前尚未取得學士或副學士'
+        )
 
     for table in ('Candidate_CTE', 'Teacher_Certificate', 'Session_Subject_Quota', 'Exam_Application'):
         unknown = {r['subject_id'] for r in data[table]} - set(subject_map)
@@ -174,6 +178,7 @@ def connect():
         user=os.getenv('PGUSER', 'postgres'),
         password=pwd,
     )
+
 
 def main():
     parser = argparse.ArgumentParser(description='CSV 檢查及九張業務表匯入')
