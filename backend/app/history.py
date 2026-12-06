@@ -75,7 +75,7 @@ def lock_candidate(cur: psycopg.Cursor, candidate_id: str) -> None:
 def next_event_time(cur: psycopg.Cursor, candidate_id: str) -> datetime:
     """在已持有列鎖的交易內，計算嚴格晚於前一事件的事件時間 T。
 
-    所有履歷異動（註冊、個資、學經歷、報名）都會呼叫這裡，所以順便記下「這位考生有異動」，
+    所有履歷異動（註冊、個資、學經歷）與報名都會呼叫這裡，所以順便記下「這位考生有異動」，
     交易 COMMIT 後由 snapshots.after_commit 寫入 MongoDB 履歷快照。
     """
     from . import snapshots  # 避免循環匯入

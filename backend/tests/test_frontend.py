@@ -142,7 +142,7 @@ def test_full_flow(apps):
     if docs is not None:
         assert docs[0]["trigger"] == "修改個資、新增學歷、新增經歷"
         assert docs[0]["changes"] == ["修改個資", "新增學歷", "新增經歷"]
-        assert [d["trigger"] for d in docs[1:]] == ["報名", "新增學歷", "註冊"]
+        assert [d["trigger"] for d in docs[1:]] == ["新增學歷", "註冊"]  # 報名不存快照
     locked = cand.get(f"/api/11593/locked_profile/{cid}").json["profile"]
     assert locked["basic"]["phone"] == "0912000111" and len(locked["educations"]) == 1
     assert locked["experiences"] == [] and locked["locked_profile_version"] == 1
@@ -313,3 +313,19 @@ def test_score_change_clears_all_results_in_session(apps):
         rows = conn.execute("SELECT prelim_result, secondary_result, secondary_rank, is_secondary_qualified, "
                             "secondary_score FROM exam_application WHERE session_id = '11596'").fetchall()
     assert all(r[0] is None and r[1] is None and r[2] is None and r[3] and r[4] is not None for r in rows)
+    # 重新設定初試門檻：有複試成績的人變成未錄取 → 刪除他的複試成績，並連動清空全場次複試結果（前端提示）
+    admin.post("/api/admin/update-prelim-results/11596", json={ch1: "錄取複試", ch2: "錄取複試", ma: "錄取複試"})
+    admin.post("/api/admin/update-secondary-results/11596", json={ch1: "正取1", ch2: "備取1", ma: "正取1"})
+    r = admin.post("/api/admin/update-prelim-results/11596", json={ch1: "錄取複試", ch2: "未錄取", ma: "錄取複試"}).json
+    assert r["ok"]
+    with psycopg.connect(dsn) as conn:
+        rows = dict(conn.execute("SELECT ticket_number, (secondary_score, secondary_result, secondary_rank)::text "
+                                 "FROM exam_application WHERE session_id = '11596'").fetchall())
+    assert rows == {ch1: "(85.00,,)", ch2: "(,,)", ma: "(75.00,,)"}
+    # 沒有人因此失去複試資格（例如只是全部重送）→ 複試結果保留
+    admin.post("/api/admin/update-prelim-results/11596", json={ch2: "錄取複試"})
+    admin.post("/api/admin/update-secondary-results/11596", json={ch1: "正取1", ma: "正取1"})
+    r = admin.post("/api/admin/update-prelim-results/11596", json={ch1: "錄取複試", ch2: "未錄取", ma: "錄取複試"}).json
+    with psycopg.connect(dsn) as conn:
+        kept = conn.execute("SELECT count(secondary_result) FROM exam_application WHERE session_id = '11596'").fetchone()[0]
+    assert kept == 2

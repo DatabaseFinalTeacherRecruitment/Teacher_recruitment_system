@@ -1,4 +1,4 @@
-"""NoSQL（MongoDB）履歷快照：每次履歷異動存一份完整履歷；由 PostgreSQL 推導，可補建、可重建。"""
+"""NoSQL（MongoDB）履歷快照：每次履歷異動存一份完整履歷（報名不存）；由 PostgreSQL 推導，可補建、可重建。"""
 from __future__ import annotations
 
 import psycopg
@@ -33,13 +33,13 @@ def test_every_change_creates_a_snapshot(client, new_candidate, admin_headers, m
     client.post("/me/certificates", headers=h, json=CERT_CH)
     r = client.post("/me/applications", headers=h, json={"session_id": "11590", "subject_id": "CH", "confirm": True})
     assert r.status_code == 201
-    # 失敗的交易（重複報名）不留快照
-    assert client.post("/me/applications", headers=h, json={
-        "session_id": "11590", "subject_id": "MA", "confirm": True}).status_code == 409
+    # 失敗的交易不留快照（修改不存在的學歷 → 404，整筆交易回滾）
+    assert client.put("/me/education/999999", headers=h, json={
+        "degree_level": "學士", "school_name": "x", "major_department": "y", "edu_status": "在學"}).status_code == 404
 
     docs = snapshots.history_of(mongo, cid)  # 新的在前
     assert [d["trigger"] for d in reversed(docs)] == [
-        "註冊", "新增學歷", "修改個資", "修改學歷", "新增教師證", "刪除教師證", "新增教師證", "報名"]
+        "註冊", "新增學歷", "修改個資", "修改學歷", "新增教師證", "刪除教師證", "新增教師證"]  # 報名不算修改履歷
     times = [d["snapshot_at"] for d in docs]
     assert times == sorted(times, reverse=True) and len(set(times)) == len(times)
     newest, first = docs[0], docs[-1]
@@ -47,15 +47,14 @@ def test_every_change_creates_a_snapshot(client, new_candidate, admin_headers, m
     assert newest["profile_version"] == 2 and newest["resume"]["profile"]["phone_number"] == "0911000222"
     assert [e["degree_level"] for e in newest["resume"]["education"]] == ["碩士"]
     assert len(newest["resume"]["certificates"]) == 1
-    assert [(a["session_id"], a["subject_id"]) for a in newest["resume"]["applications"]] == [("11590", "CH")]
-    assert docs[1]["resume"]["applications"] == []  # 報名前的快照沒有報名紀錄
+    assert set(newest["resume"]) == {"profile", "education", "cte", "certificates", "experience"}
 
     # 管理端查詢 API
     api = client.get(f"/admin/candidates/{cid.lower()}/resume-snapshots", headers=admin_headers).json()
     assert [d["snapshot_at"] for d in api] == times
     stats = {s["trigger"]: s["count"] for s in
              client.get("/admin/resume-snapshots/stats", headers=admin_headers).json()}
-    assert stats["新增教師證"] >= 2 and stats["報名"] >= 1 and stats["註冊"] >= 1
+    assert stats["新增教師證"] >= 2 and stats["註冊"] >= 1 and "報名" not in stats
 
 
 def test_rebuild_reproduces_live_snapshots(test_dsn, client, new_candidate, mongo):

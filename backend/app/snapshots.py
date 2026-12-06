@@ -1,6 +1,6 @@
 """NoSQL（MongoDB）履歷快照：考生每修改一次履歷，就存一份「修改後的整份履歷」。
 
-文件結構（資料庫組員確認：照草案＋報名紀錄），集合 resume_snapshots：
+文件結構（資料庫組員確認：照草案；另加 changes 欄位供統計），集合 resume_snapshots：
 {
   "candidate_id": "A123456789",
   "snapshot_at": "2026-12-06T14:03:21.123456",   # 事件時間（與 PostgreSQL 的時間相同，到微秒）
@@ -8,11 +8,13 @@
   "changes": ["修改學歷"],                        # 觸發原因逐項列出（統計用）
   "profile_version": 3,
   "resume": {"profile": {...}, "education": [...], "cte": [...], "certificates": [...],
-             "experience": [...], "applications": [...]}
+             "experience": [...]}
 }
 
-做法：PostgreSQL 的每個履歷異動都有精確的事件時間（個資 updated_at、學經歷 created_at／deleted_at、
-報名 applied_at），所以快照一律「從 PostgreSQL 推導」：
+觸發原因：註冊、修改個資、新增／修改／刪除 學歷、師資職前教育、教師證、經歷（報名不算修改履歷，不存快照）。
+
+做法：PostgreSQL 的每個履歷異動都有精確的事件時間（個資 updated_at、學經歷 created_at／deleted_at），
+所以快照一律「從 PostgreSQL 推導」：
 - sync_candidate(conn, cid) 找出該考生在 MongoDB 最後一份快照之後的所有事件，逐一還原當下履歷並寫入；
 - 交易 COMMIT 後才同步（hooks：app.db.get_conn 與前端橋接的 tx()），失敗的交易不會留下快照；
 - MongoDB 沒開或寫入失敗：只記警告，不影響系統；下次同步會補上（以 PostgreSQL 為準）；
@@ -40,7 +42,7 @@ MONGO_URL = os.getenv("MONGO_URL", "mongodb://127.0.0.1:27017")
 
 # 觸發原因名稱（依資料庫組員確認的草案）
 LABELS = {"education": "學歷", "cte": "師資職前教育", "certificates": "教師證", "experience": "經歷"}
-ORDER = ["註冊", "修改個資"] + [f"{op}{LABELS[k]}" for k in LABELS for op in ("新增", "修改", "刪除")] + ["報名"]
+ORDER = ["註冊", "修改個資"] + [f"{op}{LABELS[k]}" for k in LABELS for op in ("新增", "修改", "刪除")]
 
 _clients: dict[str, object] = {}
 _touched: "weakref.WeakKeyDictionary[psycopg.Connection, set[str]]" = weakref.WeakKeyDictionary()
@@ -103,9 +105,6 @@ def _load(cur, cid: str) -> dict:
     for key, h in HISTORY_TABLES.items():
         cur.execute(f"SELECT * FROM {h.table} WHERE candidate_id = %s ORDER BY created_at, {h.pk}", (cid,))
         data[key] = cur.fetchall()
-    cur.execute("SELECT application_id, session_id, subject_id, applied_at, profile_version "
-                "FROM exam_application WHERE candidate_id = %s ORDER BY applied_at", (cid,))
-    data["applications"] = cur.fetchall()
     return data
 
 
@@ -122,8 +121,6 @@ def _events(data: dict) -> dict[datetime, list[str]]:
         for t in set(added) | set(closed):
             op = "修改" if added[t] and closed[t] else ("新增" if added[t] else "刪除")
             ev[t].append(op + LABELS[key])
-    for a in data["applications"]:
-        ev[a["applied_at"]].append("報名")
     return {t: sorted(set(c), key=ORDER.index) for t, c in ev.items()}
 
 
@@ -134,8 +131,6 @@ def _resume_at(data: dict, t: datetime) -> tuple[int | None, dict]:
     for key, h in HISTORY_TABLES.items():
         resume[key] = [{f: _json(r[f]) for f in h.fields} for r in data[key]
                        if r["created_at"] <= t and (r["deleted_at"] is None or t < r["deleted_at"])]
-    resume["applications"] = [{k: _json(v) for k, v in a.items()} for a in data["applications"]
-                              if a["applied_at"] <= t]
     return (p["version"] if p else None), resume
 
 

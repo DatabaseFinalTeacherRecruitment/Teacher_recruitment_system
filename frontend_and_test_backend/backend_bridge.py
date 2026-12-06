@@ -728,13 +728,24 @@ def update_secondary_scores(code: str, scores: dict) -> dict:
 
 
 def update_prelim_results(code: str, results: dict) -> dict:
-    """試務人員核定初試結果；「錄取複試」= 具複試資格。改成未錄取時一併清除複試成績與結果。"""
+    """試務人員核定初試結果；「錄取複試」= 具複試資格。改成未錄取時一併清除該考生的複試成績與結果。
+
+    依前端提示「將刪除以下考生的複試成績，並連動刪除目前所有的『複試結果』」：
+    只要有原本已有複試成績或結果的考生因此失去複試資格，本場次所有複試結果（含名次）都清空，
+    等試務人員重新設定複試錄取名單。
+    """
     try:
         with tx() as conn, conn.cursor() as cur:
             A._session(cur, code, lock=True)
+            dropped = False
             for ticket, label in results.items():
                 r = prelim_db(label)
                 qualified = r == "通過"
+                if not qualified:
+                    cur.execute("""SELECT 1 FROM exam_application WHERE session_id = %s AND ticket_number = %s
+                                     AND (secondary_score IS NOT NULL OR secondary_result IS NOT NULL)""",
+                                (code, ticket))
+                    dropped = dropped or cur.fetchone() is not None
                 cur.execute(
                     """UPDATE exam_application SET prelim_result = %(r)s, is_secondary_qualified = %(q)s,
                            secondary_score = CASE WHEN %(q)s THEN secondary_score END,
@@ -743,6 +754,9 @@ def update_prelim_results(code: str, results: dict) -> dict:
                        WHERE session_id = %(s)s AND ticket_number = %(t)s""",
                     {"r": r, "q": qualified, "s": code, "t": ticket},
                 )
+            if dropped:
+                cur.execute("UPDATE exam_application SET secondary_result = NULL, secondary_rank = NULL "
+                            "WHERE session_id = %s", (code,))
         ok, err = True, ""
     except BridgeError as e:
         ok, err = False, str(e)
