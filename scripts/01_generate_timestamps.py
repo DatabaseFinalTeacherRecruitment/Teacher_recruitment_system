@@ -99,6 +99,8 @@ def main():
         for a in mine:
             lo, hi = reg[a["session_id"]]
             a["applied_at"] = rand_between(rng, lo, hi - timedelta(hours=1))
+        # 場次報名期間可能重疊（例如 11503 與 11504），改依實際報名時間排序
+        mine.sort(key=lambda a: a["applied_at"])
         # 鎖定版本 = 當時最新版本（只會往上修正）
         best = 1
         for a in mine:

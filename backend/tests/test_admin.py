@@ -94,6 +94,19 @@ def test_full_exam_workflow(client, admin_headers, new_candidate, db):
     r = client.post("/admin/sessions/11591/secondary/decide", headers=A).json()
     assert r["by_subject"]["CH"] == {"正取": 1, "備取": 1, "未錄取": 1}
 
+    # 複試名次存進 secondary_rank：同分時試務人員人工排定的順序要保留，互換名次不會撞到 UNIQUE
+    def ranks():
+        return dict(db.execute("SELECT ticket_number, secondary_result || secondary_rank FROM exam_application "
+                               "WHERE ticket_number IN ('11591CH0001', '11591CH0002')").fetchall())
+    assert ranks() == {"11591CH0001": "正取1", "11591CH0002": "備取1"}
+    put = lambda items: client.put("/admin/sessions/11591/results/secondary", headers=A, json={"items": items})
+    assert put([{"ticket_number": "11591CH0001", "result": "正取", "rank": 2},
+                {"ticket_number": "11591CH0002", "result": "正取", "rank": 1}]).status_code == 200
+    assert ranks() == {"11591CH0001": "正取2", "11591CH0002": "正取1"}
+    assert put([{"ticket_number": "11591CH0001", "result": "正取", "rank": 1},
+                {"ticket_number": "11591CH0002", "result": "備取", "rank": 1}]).status_code == 200
+    assert ranks() == {"11591CH0001": "正取1", "11591CH0002": "備取1"}
+
     # 人工備註
     r = client.patch(f"/admin/applications/{c[1][2]}", headers=A, json={"remarks": "備取第 1 名"})
     assert r.json()["remarks"] == "備取第 1 名"

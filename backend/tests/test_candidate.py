@@ -22,7 +22,7 @@ def test_candidate_photos_are_served(client):
 
 def test_subjects_are_seeded(client):
     subjects = client.get("/subjects").json()
-    assert len(subjects) == 13 and {"subject_id": "CH", "subject_name": "國文"} in subjects
+    assert len(subjects) == 43 and {"subject_id": "CH", "subject_name": "國文"} in subjects  # 教育部科目列表（seed.sql）
 
 
 def test_register_rejects_bad_id_and_duplicates(client, new_candidate):

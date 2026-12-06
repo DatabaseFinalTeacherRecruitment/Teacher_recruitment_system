@@ -394,7 +394,7 @@ SECONDARY_SUGGEST = """
                 WHEN secondary_score IS NULL THEN '缺考或尚未登分'
                 WHEN passed AND rk <= quota THEN '達門檻且在員額內（第 ' || rk || ' 名）'
                 WHEN passed THEN '達門檻但超出員額（第 ' || rk || ' 名）' ELSE '未達門檻' END AS reason,
-           secondary_result AS current_result
+           secondary_result AS current_result, rk
     FROM ranked
 """
 
@@ -455,21 +455,41 @@ def set_prelim_results(session_id: str, body: schemas.PrelimResultsIn,
             summary="試務人員核定複試結果（正取／備取／未錄取；限具複試資格者）")
 def set_secondary_results(session_id: str, body: schemas.SecondaryResultsIn,
                           conn: psycopg.Connection = Depends(get_conn)):
-    updated, missing = 0, []
+    updated, missing, found = 0, [], []
     with conn.cursor() as cur:
         _session(cur, session_id, lock=True)
+        # 先把這批全部清空，再依序寫入：名次有 UNIQUE 限制，直接互換名次會在中途撞號
         for it in body.items:
             where, key = _key_where(it)
             cur.execute(
-                f"UPDATE exam_application SET secondary_result = %s "
-                f"WHERE session_id = %s AND {where} AND is_secondary_qualified",
-                (it.result, session_id, key),
+                f"UPDATE exam_application SET secondary_result = NULL, secondary_rank = NULL "
+                f"WHERE session_id = %s AND {where} AND is_secondary_qualified RETURNING application_id",
+                (session_id, key),
             )
-            if cur.rowcount == 1:
+            row = cur.fetchone()
+            if row:
                 updated += 1
+                found.append((it, row["application_id"]))
             else:
                 missing.append(key)
+        # 有指定名次的先寫，沒指定的再接在該組最後
+        for it, app_id in sorted(found, key=lambda x: x[0].rank is None):
+            _write_secondary(cur, app_id, it.result, it.rank)
     return {"updated": updated, "not_found": missing}
+
+
+def _write_secondary(cur, application_id: int, result: Optional[str], rank: Optional[int]) -> None:
+    """寫入複試結果與名次；正取／備取沒給名次時，排在同場次同科同結果的最後一名之後。"""
+    if result not in ("正取", "備取"):
+        rank = None
+    elif rank is None:
+        cur.execute("""SELECT COALESCE(MAX(y.secondary_rank), 0) + 1 AS next
+                       FROM exam_application y JOIN exam_application a ON a.application_id = %s
+                       WHERE y.session_id = a.session_id AND y.subject_id = a.subject_id
+                         AND y.secondary_result = %s""", (application_id, result))
+        rank = cur.fetchone()["next"]
+    cur.execute("UPDATE exam_application SET secondary_result = %s, secondary_rank = %s WHERE application_id = %s",
+                (result, rank, application_id))
 
 
 def _apply_suggestions(cur, session_id: str, stage: Literal["prelim", "secondary"], overwrite: bool) -> dict:
@@ -478,14 +498,18 @@ def _apply_suggestions(cur, session_id: str, stage: Literal["prelim", "secondary
     no_threshold = sorted({r["subject_id"] for r in rows if r["suggested_result"] is None})
     todo = [r for r in rows if r["suggested_result"] is not None
             and (overwrite or r["current_result"] is None)]
+    if stage == "secondary":  # 先清空再依建議名次順序寫入（名次不可重複）
+        todo.sort(key=lambda r: (r["subject_id"], r["rk"]))
+        for r in todo:
+            cur.execute("UPDATE exam_application SET secondary_result = NULL, secondary_rank = NULL "
+                        "WHERE application_id = %s", (r["application_id"],))
     for r in todo:
         if stage == "prelim":
             cur.execute("UPDATE exam_application SET prelim_result = %s, is_secondary_qualified = %s "
                         "WHERE application_id = %s",
                         (r["suggested_result"], r["suggested_result"] == "通過", r["application_id"]))
         else:
-            cur.execute("UPDATE exam_application SET secondary_result = %s WHERE application_id = %s",
-                        (r["suggested_result"], r["application_id"]))
+            _write_secondary(cur, r["application_id"], r["suggested_result"], None)
     out = _summary([{"subject_id": r["subject_id"], "result": r["suggested_result"]} for r in todo], "result")
     out["kept_manual"] = sum(1 for r in rows if r["suggested_result"] is not None
                              and r["current_result"] is not None and not overwrite)

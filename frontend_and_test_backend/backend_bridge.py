@@ -216,6 +216,12 @@ def secondary_db(v):
     raise BridgeError(f"複試結果只能是正取、備取或未錄取：{v}")
 
 
+def secondary_rank_of(v):
+    """前端的「正取2」「備取1」→ 名次 2、1；沒有數字時回傳 None（後端排在該組最後）。"""
+    m = re.fullmatch(r"(?:正取|備取)\s*(\d+)", (v or "").strip())
+    return int(m.group(1)) if m else None
+
+
 def degree_ui(v) -> str:
     return "高中職" if v == "高中" else v
 
@@ -271,13 +277,14 @@ def _subject_names(cur) -> dict:
 
 # 複試名次：同場次同科、同結果（正取／備取）中依複試成績高低排第幾
 def _rank_sql(a: str = "a") -> str:
-    return f"""CASE WHEN {a}.secondary_result IN ('正取', '備取') THEN (
+    """優先用資料庫存的名次（secondary_rank，含試務人員人工排定的同分順序）；沒有時才依成績排出。"""
+    return f"""CASE WHEN {a}.secondary_result IN ('正取', '備取') THEN COALESCE({a}.secondary_rank, (
                  SELECT COUNT(*) + 1 FROM exam_application y
                  WHERE y.session_id = {a}.session_id AND y.subject_id = {a}.subject_id
                    AND y.secondary_result = {a}.secondary_result
                    AND (COALESCE(y.secondary_score, -1) > COALESCE({a}.secondary_score, -1)
                         OR (COALESCE(y.secondary_score, -1) = COALESCE({a}.secondary_score, -1)
-                            AND y.application_id < {a}.application_id))) END"""
+                            AND y.application_id < {a}.application_id)))) END"""
 
 
 # ==============================================================================
@@ -673,8 +680,8 @@ def _scores_update(code: str, scores: dict, stage: str) -> None:
             value = _score(raw)
             if value is not None and not (0 <= value <= 100):
                 raise BridgeError(f"{ticket} 的分數須介於 0 到 100")
-            clear = "prelim_result = NULL, secondary_result = NULL" if stage == "prelim" \
-                else "secondary_result = NULL"
+            clear = "prelim_result = NULL, secondary_result = NULL, secondary_rank = NULL" if stage == "prelim" \
+                else "secondary_result = NULL, secondary_rank = NULL"
             cur.execute(
                 f"""UPDATE exam_application SET {stage}_score = %(v)s,
                         {clear}
@@ -720,7 +727,8 @@ def update_prelim_results(code: str, results: dict) -> dict:
                 cur.execute(
                     """UPDATE exam_application SET prelim_result = %(r)s, is_secondary_qualified = %(q)s,
                            secondary_score = CASE WHEN %(q)s THEN secondary_score END,
-                           secondary_result = CASE WHEN %(q)s THEN secondary_result END
+                           secondary_result = CASE WHEN %(q)s THEN secondary_result END,
+                           secondary_rank = CASE WHEN %(q)s THEN secondary_rank END
                        WHERE session_id = %(s)s AND ticket_number = %(t)s""",
                     {"r": r, "q": qualified, "s": code, "t": ticket},
                 )
@@ -734,7 +742,7 @@ def update_prelim_results(code: str, results: dict) -> dict:
 def update_secondary_results(code: str, results: dict) -> dict:
     try:
         with tx() as conn:
-            items = [schemas.SecondaryResultItem(ticket_number=t, result=secondary_db(v))
+            items = [schemas.SecondaryResultItem(ticket_number=t, result=secondary_db(v), rank=secondary_rank_of(v))
                      for t, v in results.items()]
             if items:
                 out = A.set_secondary_results(code, schemas.SecondaryResultsIn(items=items), conn=conn)

@@ -241,6 +241,8 @@ class PrelimResultItem(_AppKey):
 
 class SecondaryResultItem(_AppKey):
     result: Optional[Literal["正取", "備取", "未錄取"]] = Field(description="null 表示清除")
+    rank: Optional[int] = Field(default=None, gt=0, le=32767,
+                                description="正取／備取的名次（同場次同科同結果內不重複）；不填則排在該組最後")
 
 
 class PrelimResultsIn(BaseModel):

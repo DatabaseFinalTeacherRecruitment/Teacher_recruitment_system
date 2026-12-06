@@ -1008,5 +1008,5 @@ def export_roster(event_code):
         return jsonify({"ok": False, "error": str(e), "event_code": event_code}), 404
 
     # return
-    return send_file(io.BytesIO(csv_bytes), mimetype="text/csv; charset=utf-8", as_attachment=True,
+    return send_file(io.BytesIO(csv_bytes), mimetype="text/csv", as_attachment=True,
                      download_name=filename)

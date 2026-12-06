@@ -32,6 +32,7 @@ def admin_conninfo(info: dict) -> dict:
 
 def apply_schema(conn: psycopg.Connection) -> None:
     conn.execute((REPO / "database" / "schema.sql").read_text(encoding="utf-8"))
+    conn.execute((REPO / "database" / "seed.sql").read_text(encoding="utf-8"))  # 科目（教育部科目列表）
     conn.execute((BACKEND / "sql" / "extras.sql").read_text(encoding="utf-8"))
 
 
@@ -65,7 +66,7 @@ def main() -> None:
     print(f"已建立資料庫 {info['dbname']}")
     with psycopg.connect(**info) as conn:
         apply_schema(conn)
-    print("已建立 12 張表與 13 個科目")
+    print("已建立 12 張表與科目資料（seed.sql）")
 
     env = {**os.environ, "PGHOST": str(info["host"]), "PGPORT": str(info["port"]),
            "PGDATABASE": info["dbname"], "PGUSER": info["user"],
@@ -75,6 +76,11 @@ def main() -> None:
     subprocess.run([sys.executable, str(scripts / "02_import_accounts_bcrypt.py"), "--all"], env=env, check=True)
     print("匯入其餘測試資料...")
     subprocess.run([sys.executable, str(scripts / "03_import_related_data.py"), "--commit"], env=env, check=True)
+    # 帳號建立時間 = 個資第 1 版前 1 秒（註冊時先建帳號、再建第 1 版個資；CSV 沒有這個時間）
+    with psycopg.connect(**info) as conn:
+        n = conn.execute("""UPDATE candidate_account a SET created_at = p.updated_at - INTERVAL '1 second'
+                            FROM candidate_profile p WHERE p.candidate_id = a.candidate_id AND p.version = 1""").rowcount
+    print(f"已設定帳號建立時間：{n} 筆")
     # 測試資料沒有正在報名中的場次：以今天為準建一個展示用場次（11507）
     subprocess.run([sys.executable, str(BACKEND / "scripts" / "create_demo_session.py")], env=env, check=True)
     print("完成！")
