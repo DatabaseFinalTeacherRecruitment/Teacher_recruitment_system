@@ -668,27 +668,32 @@ def _score(v):
 
 
 def _scores_update(code: str, scores: dict, stage: str) -> None:
-    """登錄分數；分數有變動者，連動清空後續結果（前端規則）。
+    """登錄分數；只要有任何一人的分數變動，就清空本場次「所有人」的後續結果（依前端提示的規則）。
 
-    初試分數變動 → 清空初試、複試結果，等試務人員在前端重新依名額判定；
+    初試分數變動 → 清空本場次所有初試、複試結果（含名次），前端提示試務人員重新設定初試通過門檻；
+    複試分數變動 → 清空本場次所有複試結果（含名次），前端提示重新設定錄取名單。
     複試資格與複試成績先保留，重新判定時由 update_prelim_results 依新結果決定
     （改成未錄取才清除複試資料），避免只是更正分數就把複試成績清掉。
+    分數沒有變動（例如前端整份重送）時不清任何結果。
     """
     with tx() as conn, conn.cursor() as cur:
         A._session(cur, code, lock=True)
+        changed = 0
         for ticket, raw in scores.items():
             value = _score(raw)
             if value is not None and not (0 <= value <= 100):
                 raise BridgeError(f"{ticket} 的分數須介於 0 到 100")
-            clear = "prelim_result = NULL, secondary_result = NULL, secondary_rank = NULL" if stage == "prelim" \
-                else "secondary_result = NULL, secondary_rank = NULL"
             cur.execute(
-                f"""UPDATE exam_application SET {stage}_score = %(v)s,
-                        {clear}
+                f"""UPDATE exam_application SET {stage}_score = %(v)s
                     WHERE session_id = %(s)s AND ticket_number = %(t)s
                       AND {stage}_score IS DISTINCT FROM %(v)s""",
                 {"v": value, "s": code, "t": ticket},
             )
+            changed += cur.rowcount
+        if changed:
+            clear = "prelim_result = NULL, secondary_result = NULL, secondary_rank = NULL" if stage == "prelim" \
+                else "secondary_result = NULL, secondary_rank = NULL"
+            cur.execute(f"UPDATE exam_application SET {clear} WHERE session_id = %s", (code,))
 
 
 def update_prelim_scores(code: str, scores: dict) -> dict:

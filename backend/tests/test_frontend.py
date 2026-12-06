@@ -241,3 +241,65 @@ def test_full_flow(apps):
     r = admin.post("/api/admin/create-event", json=dict(event, session_id="11595", exam_type="parttime")).json
     assert r["ok"] and r["events"]["11595"]["title"].endswith("（兼任教師甄選）")
     assert r["events"]["11595"]["type"] == "兼任教師甄選"
+
+
+def test_score_change_clears_all_results_in_session(apps):
+    """前端提示「修改成績將刪除目前所有的初試／複試結果」：後端照做，清空整個場次的結果。"""
+    admin, _, dsn = apps
+    import candidate_app
+    with psycopg.connect(dsn) as conn:
+        now = conn.execute("SELECT LOCALTIMESTAMP(0)").fetchone()[0]
+    d = timedelta(days=1)
+    assert admin.post("/admin_login", json={"username": ADMIN[0], "password": ADMIN[1]}).json["ok"]
+    event = {
+        "session_id": "11596", "session_name": "測試改分清空結果", "exam_type": "sub_3", "fee": 500,
+        "subjects": [{"code": "CH", "name": "國文", "quota": 1}, {"code": "MA", "name": "數學", "quota": 1}],
+        "dates": {"inquiry_start": iso(now - 2 * d), "reg_start": iso(now - d), "reg_end": iso(now + d),
+                  "prelim_date": iso(now + 3 * d), "secondary_date": iso(now + 5 * d),
+                  "inquiry_end": iso(now + 30 * d)},
+        "announcements": {k: {"open_at": iso(now - d), "is_open": False}
+                          for k in ("ticket_is_ready", "prelim_score_is_ready", "secondary_score_is_ready")},
+    }
+    assert admin.post("/api/admin/create-event", json=event).json["ok"]
+    for serial, subj in (("5550101", "CH"), ("5550102", "CH"), ("5550103", "MA")):
+        cid = make_tw_id("G", "2", serial)
+        c = candidate_app.app.test_client()
+        reg = {"id_number": cid, "password": "Passw0rd!", "photo_data": f"data:image/png;base64,{PNG}",
+               "basic": {"last_name": "陳", "first_name": "測", "gender": "女", "birth_date": "1998-02-03",
+                         "military_status": "免役", "phone": "0912000111", "email": "t@example.com",
+                         "mailing_address": "臺北市", "residence_address": "臺北市", "internship_school": ""},
+               "pre_service_education": {"institution": "", "certificate_no": "", "subject_code": ""},
+               "educations": [{"school": "國立臺灣大學", "department": "中國文學系", "degree": "學士",
+                               "status": "畢業", "graduation_ym": "202006"}],
+               "certificates": [], "experiences": []}
+        assert c.post("/candidate_register", json=reg).json["ok"]
+        assert c.post("/candidate_login", json={"id_number": cid, "password": "Passw0rd!"}).json["ok"]
+        assert c.post("/api/candidate/submit-application/11596", json={
+            "subject_code": subj, "payment_confirmed": True, "eligibility_confirmed": True}).json["ok"]
+    assert admin.post("/api/admin/update-event-schedule/11596",
+                      json={"key": "reg_end", "time": iso(now - timedelta(minutes=1))}).json["ok"]
+    ids = [a["application_id"] for a in admin.get("/api/admin/get-event-applicants/11596").json["unissued"]]
+    tickets = sorted(t["ticket_no"] for t in admin.post("/api/admin/issue-tickets/11596",
+                                                        json={"applicants": ids}).json["issued"])
+    ch1, ch2, ma = tickets  # 11596CH0001, 11596CH0002, 11596MA0001
+    admin.post("/api/admin/update-prelim-scores/11596", json={ch1: 90, ch2: 80, ma: 70})
+    admin.post("/api/admin/update-prelim-results/11596", json={ch1: "錄取複試", ch2: "錄取複試", ma: "錄取複試"})
+    admin.post("/api/admin/update-secondary-scores/11596", json={ch1: 85, ch2: 80, ma: 75})
+    r = admin.post("/api/admin/update-secondary-results/11596", json={ch1: "正取1", ch2: "備取1", ma: "正取1"}).json
+    assert r["ok"]
+
+    # 分數沒變（整份重送）→ 什麼都不清
+    r = admin.post("/api/admin/update-secondary-scores/11596", json={ch1: 85, ch2: 80, ma: 75}).json
+    assert r["secondary_results"] == {ch1: "正取1", ch2: "備取1", ma: "正取1"}
+    # 只改一個人的複試分數 → 全場次複試結果清空；初試結果、分數保留
+    r = admin.post("/api/admin/update-secondary-scores/11596", json={ch2: 86}).json
+    assert r["ok"] and set(r["secondary_results"].values()) == {""}
+    assert r["secondary_scores"] == {ch1: 85, ch2: 86, ma: 75}
+    admin.post("/api/admin/update-secondary-results/11596", json={ch1: "備取1", ch2: "正取1", ma: "正取1"})
+    # 只改一個人的初試分數 → 全場次初試、複試結果都清空；複試資格與複試分數先保留
+    r = admin.post("/api/admin/update-prelim-scores/11596", json={ch1: 91}).json
+    assert r["ok"] and set(r["prelim_results"].values()) == {""} and set(r["secondary_results"].values()) == {""}
+    with psycopg.connect(dsn) as conn:
+        rows = conn.execute("SELECT prelim_result, secondary_result, secondary_rank, is_secondary_qualified, "
+                            "secondary_score FROM exam_application WHERE session_id = '11596'").fetchall()
+    assert all(r[0] is None and r[1] is None and r[2] is None and r[3] and r[4] is not None for r in rows)
