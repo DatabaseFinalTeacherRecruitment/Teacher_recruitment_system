@@ -30,7 +30,7 @@ HEADERS = {
     'Candidate_CTE': 'cte_id candidate_id cert_number program_school te_credits has_special_edu_credits subject_id subject_credits created_at deleted_at',
     'Teacher_Certificate': 'teacher_cert_id candidate_id certificate_number subject_id issue_date created_at deleted_at',
     'Candidate_Experience': 'experience_id candidate_id school_name job_title start_date end_date created_at deleted_at',
-    'Exam_Application': 'application_id candidate_id profile_version session_id subject_id is_paid ticket_number prelim_score prelim_result is_secondary_qualified secondary_score secondary_result remarks applied_at secondary_rank',
+    'Exam_Application': 'application_id candidate_id profile_version session_id subject_id is_paid ticket_number prelim_score prelim_result is_secondary_qualified secondary_score secondary_result applied_at secondary_rank',
     'Application_COI_Declaration': 'application_id stakeholder_name relationship',
 }
 HEADERS = {name: cols.split() for name, cols in HEADERS.items()}
