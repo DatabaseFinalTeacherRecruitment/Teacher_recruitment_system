@@ -41,6 +41,11 @@ def test_dsn() -> str:
         apply_schema(conn)
         conn.execute("INSERT INTO admin_user VALUES (%s, %s)", (ADMIN[0], hash_password(ADMIN[1])))
         _seed_sessions(conn)
+    try:  # MongoDB 履歷快照：測試資料庫專用的集合也清空（MongoDB 沒開時略過）
+        from app import snapshots
+        snapshots.collection(info["dbname"]).delete_many({})
+    except Exception:  # noqa: BLE001
+        pass
     return make_conninfo(**info)
 
 

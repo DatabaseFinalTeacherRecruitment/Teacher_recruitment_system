@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, Response
 
-from .. import history, pdf, rules, schemas
+from .. import history, pdf, rules, schemas, snapshots
 from ..db import db_now, get_conn
 from ..security import current_admin
 
@@ -659,3 +659,24 @@ def _to_html(s: dict, apps: list[dict]) -> str:
 section{{page-break-after:always;margin-bottom:32px}}table{{border-collapse:collapse;width:100%}}
 th,td{{border:1px solid #888;padding:6px 8px;text-align:left;vertical-align:top}}th{{width:9em;background:#f0f0f0}}
 </style></head><body>{''.join(pages) or '<p>本場次沒有報名資料</p>'}</body></html>"""
+
+
+# ---------------- NoSQL（MongoDB）履歷快照：展示查詢 ----------------
+def _mongo(fn, *args):
+    try:
+        return fn(*args)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"MongoDB 目前無法使用：{e.__class__.__name__}") from e
+
+
+@router.get("/candidates/{candidate_id}/resume-snapshots",
+            summary="某位考生的所有履歷修改紀錄（MongoDB 快照，新的在前）")
+def resume_snapshots(candidate_id: str, conn: psycopg.Connection = Depends(get_conn)):
+    return _mongo(snapshots.history_of, conn.info.dbname, candidate_id.strip().upper())
+
+
+@router.get("/resume-snapshots/stats", summary="各種履歷修改原因（trigger）的次數統計（MongoDB aggregation）")
+def resume_snapshot_stats(start: Optional[str] = Query(None, description="起始時間，例如 2026-09-01"),
+                          end: Optional[str] = Query(None, description="結束時間（不含），例如 2026-10-01"),
+                          conn: psycopg.Connection = Depends(get_conn)):
+    return _mongo(snapshots.trigger_stats, conn.info.dbname, start, end)

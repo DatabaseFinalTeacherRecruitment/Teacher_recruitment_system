@@ -18,7 +18,7 @@ from pathlib import Path
 
 import psycopg
 from psycopg import sql
-from psycopg.conninfo import conninfo_to_dict
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 BACKEND = Path(__file__).resolve().parent.parent
 REPO = BACKEND.parent
@@ -83,6 +83,9 @@ def main() -> None:
     print(f"已設定帳號建立時間：{n} 筆")
     # 測試資料沒有正在報名中的場次：以今天為準建一個展示用場次（11507）
     subprocess.run([sys.executable, str(BACKEND / "scripts" / "create_demo_session.py")], env=env, check=True)
+    # NoSQL：依匯入的歷史資料補建 MongoDB 履歷快照
+    from rebuild_resume_snapshots import rebuild
+    rebuild(make_conninfo(**info))
     print("完成！")
 
 

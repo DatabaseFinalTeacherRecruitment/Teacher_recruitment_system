@@ -133,6 +133,16 @@ def test_full_flow(apps):
     assert r["ok"], r
     assert r["updated"]["basic"]["phone"] == "0988777666"
     assert r["updated"]["experiences"][0]["end_date"] == "至今"
+    # MongoDB 履歷快照：網站一次儲存改了多項 → 一份快照，trigger 列出每一項
+    from app import snapshots
+    try:
+        docs = snapshots.history_of(psycopg.conninfo.conninfo_to_dict(dsn)["dbname"], cid)
+    except Exception:  # noqa: BLE001  MongoDB 沒開時略過
+        docs = None
+    if docs is not None:
+        assert docs[0]["trigger"] == "修改個資、新增學歷、新增經歷"
+        assert docs[0]["changes"] == ["修改個資", "新增學歷", "新增經歷"]
+        assert [d["trigger"] for d in docs[1:]] == ["報名", "新增學歷", "註冊"]
     locked = cand.get(f"/api/11593/locked_profile/{cid}").json["profile"]
     assert locked["basic"]["phone"] == "0912000111" and len(locked["educations"]) == 1
     assert locked["experiences"] == [] and locked["locked_profile_version"] == 1

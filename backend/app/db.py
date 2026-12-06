@@ -24,9 +24,15 @@ def create_pool(dsn: str, timezone: str) -> ConnectionPool:
 
 
 def get_conn(request: Request) -> Iterator[psycopg.Connection]:
+    from . import snapshots
     pool: ConnectionPool = request.app.state.pool
     with pool.connection() as conn:  # 離開時自動 commit / 例外時 rollback
-        yield conn
+        try:
+            yield conn
+        except BaseException:
+            snapshots.discard(conn)
+            raise
+    snapshots.after_commit(conn, pool)  # COMMIT 成功後才寫 MongoDB 履歷快照
 
 
 def db_now(cur: psycopg.Cursor):

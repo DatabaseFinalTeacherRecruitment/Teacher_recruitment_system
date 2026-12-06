@@ -32,7 +32,7 @@ import psycopg  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
-from app import history, pdf, rules, schemas  # noqa: E402
+from app import history, pdf, rules, schemas, snapshots  # noqa: E402
 from app.config import PHOTO_DIR, UPLOAD_DIR, settings  # noqa: E402
 from app.db import create_pool, db_now  # noqa: E402
 from app.routers import admin as A  # noqa: E402
@@ -127,8 +127,14 @@ def _db_text(e: psycopg.Error) -> str:
 def tx():
     """一次操作 = 一筆交易：成功 COMMIT；任何錯誤 ROLLBACK 並轉成 BridgeError。"""
     try:
-        with _get_pool().connection() as conn:
-            yield conn
+        pool = _get_pool()
+        with pool.connection() as conn:
+            try:
+                yield conn
+            except BaseException:
+                snapshots.discard(conn)
+                raise
+        snapshots.after_commit(conn, pool)  # COMMIT 成功後才寫 MongoDB 履歷快照
     except HTTPException as e:
         raise BridgeError(str(e.detail)) from e
     except ValidationError as e:

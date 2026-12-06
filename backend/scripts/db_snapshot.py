@@ -11,6 +11,7 @@
 - 還原前要先關掉兩個網站（stop_remote_test.ps1），否則會拒絕執行（可加 --force 強制）。
 - 自動快照（label 以 auto- 開頭）只保留最新 10 份；手動快照不會自動刪除。
 - 只還原資料庫；考生上傳的大頭照檔案不受影響。
+- 還原後會依還原的資料重建 MongoDB 履歷快照（快照由 PostgreSQL 歷史推導）。
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ from pathlib import Path
 
 import psycopg
 from psycopg import sql
-from psycopg.conninfo import conninfo_to_dict
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
@@ -135,6 +136,9 @@ def restore(info: dict, which: str, force: bool) -> None:
     with psycopg.connect(**info) as conn:
         n = conn.execute("SELECT count(*) FROM exam_application").fetchone()[0]
     print(f"已還原到：{path.name}（報名筆數 {n}）")
+    # MongoDB 履歷快照由 PostgreSQL 推導：還原後依還原的資料重建，兩邊保持一致
+    from rebuild_resume_snapshots import rebuild
+    rebuild(make_conninfo(**info))
 
 
 def main() -> None:
