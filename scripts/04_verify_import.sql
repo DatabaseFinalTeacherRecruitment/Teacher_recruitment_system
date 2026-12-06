@@ -1,10 +1,10 @@
 -- 在 VS Code PostgreSQL SQL Editor 執行這些查詢（只讀取，不更改資料）
 SELECT COUNT(*) AS candidate_count FROM candidate_account; -- 1000
-SELECT COUNT(*) AS profile_versions FROM candidate_profile;  -- 1093
-SELECT COUNT(*) AS education_rows FROM candidate_education;  -- 2396
-SELECT COUNT(*) AS applications FROM exam_application;       -- 1410
-SELECT COUNT(*) AS coi_declarations FROM application_coi_declaration; -- 6
-SELECT COUNT(*) AS subjects_you_inserted FROM subject; -- 13
+SELECT COUNT(*) AS profile_versions FROM candidate_profile;  
+SELECT COUNT(*) AS education_rows FROM candidate_education;  
+SELECT COUNT(*) AS applications FROM exam_application;       
+SELECT COUNT(*) AS coi_declarations FROM application_coi_declaration; 
+SELECT COUNT(*) AS subjects_you_inserted FROM subject; 
 
 -- 是否有明文密碼混入：預期 bad_hash_count = 0
 SELECT COUNT(*) AS bad_hash_count
