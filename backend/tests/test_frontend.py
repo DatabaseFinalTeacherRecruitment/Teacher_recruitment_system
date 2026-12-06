@@ -151,7 +151,7 @@ def test_full_flow(apps):
     app_row = lst["unissued"][0]
     assert app_row["conflict_declaration"] == "王老師（表姊）"
     assert app_row["eligibility_status"] == "符合"
-    r = admin.post("/api/admin/issue-tickets/11593", json={"applicants": [app_row["applicant_id"]]}).json
+    r = admin.post("/api/admin/issue-tickets/11593", json={"applicants": [app_row["application_id"]]}).json
     assert not r["ok"] and "尚未截止" in r["error"]
     r = admin.post("/api/admin/update-event-schedule/11593",
                    json={"key": "reg_end", "time": iso(now - d - timedelta(hours=1))}).json
@@ -159,12 +159,17 @@ def test_full_flow(apps):
     r = admin.post("/api/admin/update-event-schedule/11593",
                    json={"key": "reg_end", "time": iso(now - timedelta(minutes=1))}).json
     assert r["ok"], r
-    r = admin.post("/api/admin/issue-tickets/11593", json={"applicants": [app_row["applicant_id"]]}).json
+    r = admin.post("/api/admin/issue-tickets/11593", json={"applicants": [app_row["application_id"]]}).json
     assert r["ok"], r
     ticket = r["issued"][0]["ticket_no"]
     assert ticket == "11593CH0001"
 
     # ---- 登分與核定（前端文字：錄取複試、正取1）----
+    # 全員逕行複試：沒有初試分數也能直接核定「錄取複試」
+    r = admin.post("/api/admin/update-prelim-results/11593", json={ticket: "錄取複試"}).json
+    assert r["ok"] and r["prelim_results"][ticket] == "錄取複試"
+    r = admin.post("/api/admin/update-prelim-results/11593", json={ticket: ""}).json  # 還原成尚未核定
+    assert r["ok"] and r["prelim_results"][ticket] == ""
     r = admin.post("/api/admin/update-prelim-scores/11593", json={ticket: 88.5}).json
     assert r["ok"] and r["prelim_scores"][ticket] == 88.5
     r = admin.post("/api/admin/update-secondary-scores/11593", json={ticket: 90}).json
@@ -205,14 +210,13 @@ def test_full_flow(apps):
     assert me["prelim_avg"] == 88.5 and me["highest_education"].endswith("(碩士)")
     r = admin.post("/api/admin/add-subject", json={"code": "AI", "name": "人工智慧科"}).json
     assert r["ok"] and {"code": "AI", "name": "人工智慧科", "count": 0} in r["subjects"]
-    r = admin.post("/api/admin/update-subject", json={"old_code": "CH", "new_code": "CN", "new_name": "國文科"}).json
-    assert not r["ok"] and "代碼不可修改" in r["error"]
-    r = admin.post("/api/admin/update-subject", json={"old_code": "AI", "new_code": "AJ", "new_name": "人工智慧"}).json
-    assert r["ok"], r
-    # 名稱輸入什麼就顯示什麼：有沒有「科」都照原樣
-    assert {"code": "AJ", "name": "人工智慧", "count": 0} in r["subjects"]
-    r = admin.post("/api/admin/update-subject", json={"old_code": "AJ", "new_code": "AJ", "new_name": "人工智慧科"}).json
-    assert r["ok"] and {"code": "AJ", "name": "人工智慧科", "count": 0} in r["subjects"]
+    # 前端只能改名稱（代碼不可修改）；名稱輸入什麼就顯示什麼，有沒有「科」都照原樣
+    r = admin.post("/api/admin/update-subject", json={"code": "AI", "new_name": "人工智慧"}).json
+    assert r["ok"] and {"code": "AI", "name": "人工智慧", "count": 0} in r["subjects"]
+    r = admin.post("/api/admin/update-subject", json={"code": "CH", "new_name": "國文科"}).json
+    assert r["ok"] and next(s for s in r["subjects"] if s["code"] == "CH")["name"] == "國文科"
+    r = admin.post("/api/admin/update-subject", json={"code": "ZZ", "new_name": "不存在"}).json
+    assert not r["ok"] and "找不到" in r["error"]
     assert {"code": "11593", "title": event["session_name"]} in \
         admin.get("/api/admin/get-subject-events/CH").json["events"]
     # 類型無法只靠資格推得時（正式／兼任／一招都需教師證），類型補進場次名稱

@@ -136,7 +136,7 @@ def get_event_applicants_from_db(event_code: str) -> dict:
               conflict_declaration、prelim_score、prelim_result、secondary_score、
               secondary_result、note。
             - unissued (list[dict]): 尚未配發准考證考生列表，每筆含 user_id、
-              applicant_id、name、id_number、subject_code、subject_name、
+              application_id、name、id_number、subject_code、subject_name、
               eligibility_status、conflict_declaration、note。
             即使查無資料也不可回傳 None，必須回傳 {"issued": [], "unissued": []}。
     """
@@ -777,7 +777,7 @@ def update_event_notes_to_db(event_code: str, notes: dict) -> dict:
 
     Args:
         event_code: 場次代碼。
-        notes: 以准考證號（或申請編號 applicant_id）為鍵、備註內容為值的字典。
+        notes: 以准考證號（或報名編號 application_id）為鍵、備註內容為值的字典。
 
     Returns:
         dict: 強制必須回傳固定格式的 3 鍵字典，包含以下所有鍵值：
@@ -797,7 +797,7 @@ def update_event_notes(event_code):
         event_code: 場次代碼。
 
     Request JSON:
-        以准考證號（或申請編號 applicant_id）為鍵、備註內容為值的字典（例如 {"11402CH001": "試教台風穩健", "11402CM001": ""}）。
+        以准考證號（或報名編號 application_id）為鍵、備註內容為值的字典（例如 {"11402CH001": "試教台風穩健", "11402CM001": ""}）。
 
     Returns:
         JSON 回應，無論成功或失敗皆包含 ok、error 與 notes。
@@ -843,7 +843,7 @@ def issue_tickets_to_db(event_code: str, applicants: list) -> dict:
 
     Args:
         event_code: 場次代碼。
-        applicants: 欲配發准考證的考生申請編號（applicant_id）列表。
+        applicants: 欲配發准考證的考生報名編號（application_id）列表。
 
     Returns:
         dict: 強制必須回傳固定格式的 4 鍵字典，包含以下所有鍵值：
@@ -865,7 +865,7 @@ def issue_tickets(event_code):
         event_code: 場次代碼。
 
     Request JSON:
-        applicants: 欲配發准考證的考生申請編號（applicant_id）列表。
+        applicants: 欲配發准考證的考生報名編號（application_id）列表。
 
     Returns:
         JSON 回應，無論成功或失敗皆包含 ok、error、issued 與 unissued。

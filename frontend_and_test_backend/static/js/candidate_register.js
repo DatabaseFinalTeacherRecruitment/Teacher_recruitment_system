@@ -49,7 +49,7 @@ function addRegisterEducationRow(fixedDegree = null) {
       ? "學歷 1：高中職"
       : fixedDegree === "學士"
       ? "學歷 2：大學（學士）"
-      : "其他進階學歷";
+      : "其他學歷";
   const removeBtnHtml = isFixed
     ? ""
     : `<button type="button" class="btn btn-outline" style="font-size: 12px; padding: 3px 10px; color: #dc2626; border-color: #fecaca;" onclick="this.closest('.edu-row').remove()">移除</button>`;
@@ -122,16 +122,16 @@ function addRegisterCertRow() {
     </div>
     <div class="grid-3">
       <div class="form-group">
-        <label>科別名稱</label>
-        <select class="cert-subject">${buildSubjectOptionsHtml()}</select>
+        <label class="required">科別名稱</label>
+        <select class="cert-subject" required>${buildSubjectOptionsHtml()}</select>
       </div>
       <div class="form-group">
-        <label>教師證書字號</label>
-        <input type="text" class="cert-num" placeholder="例如：中檢字第108012345號" />
+        <label class="required">教師證書字號</label>
+        <input type="text" class="cert-num" placeholder="例如：中檢字第108012345號" required />
       </div>
       <div class="form-group">
-        <label>發證日期</label>
-        <input type="date" class="cert-date" />
+        <label class="required">發證日期</label>
+        <input type="date" class="cert-date" required />
       </div>
     </div>
   `;
@@ -151,21 +151,21 @@ function addRegisterExpRow() {
     </div>
     <div class="grid-2">
       <div class="form-group">
-        <label>服務學校名稱</label>
-        <input type="text" class="exp-school" placeholder="例如：新北市立板橋高級中學" />
+        <label class="required">服務學校名稱</label>
+        <input type="text" class="exp-school" placeholder="例如：新北市立板橋高級中學" required />
       </div>
       <div class="form-group">
-        <label>職稱</label>
-        <input type="text" class="exp-title" placeholder="例如：代理教師" />
+        <label class="required">職稱</label>
+        <input type="text" class="exp-title" placeholder="例如：代理教師" required />
       </div>
     </div>
     <div class="grid-2" style="margin-top: 10px;">
       <div class="form-group">
-        <label>起聘日期</label>
-        <input type="date" class="exp-start" />
+        <label class="required">起聘日期</label>
+        <input type="date" class="exp-start" required />
       </div>
       <div class="form-group">
-        <label>離職日期（現職可留空）</label>
+        <label>離職日期（非必填，留空代表在職）</label>
         <input type="date" class="exp-end" />
       </div>
     </div>

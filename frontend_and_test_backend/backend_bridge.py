@@ -596,15 +596,15 @@ def get_event_applicants(code: str) -> dict:
                 "secondary_result": secondary_ui(a["secondary_result"], a["sec_rank"]),
             })
         else:
-            unissued.append({**common, "applicant_id": str(a["application_id"]),
+            unissued.append({**common, "application_id": str(a["application_id"]),
                              "note": common["note"] or ("" if a["is_paid"] else "尚未登錄繳費")})
     return {"issued": issued, "unissued": unissued}
 
 
-def issue_tickets(code: str, applicant_ids: list) -> dict:
+def issue_tickets(code: str, application_ids: list) -> dict:
     """前端勾選 = 試務人員核定已繳費且可配發：先登錄已繳費，再依報名時間配發 4 位流水號。"""
     try:
-        ids = [int(x) for x in applicant_ids]
+        ids = [int(x) for x in application_ids]
     except (TypeError, ValueError):
         ids = []
     try:
@@ -718,7 +718,7 @@ def update_secondary_results(code: str, results: dict) -> dict:
 
 
 def update_event_notes(code: str, notes: dict) -> dict:
-    """鍵可以是准考證號碼或報名序號（applicant_id）。"""
+    """鍵可以是准考證號碼或報名序號（application_id）。"""
     try:
         with cursor() as cur:
             for key, text in notes.items():

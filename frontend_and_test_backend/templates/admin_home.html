@@ -74,7 +74,7 @@
             </div>
 
             <div class="table-wrapper">
-              <table style="table-layout: fixed;">
+              <table style="table-layout: fixed; min-width: 960px;">
                 <thead>
                   <tr>
                     <th style="width: 88px; text-align: center;">場次代碼</th>
@@ -106,13 +106,13 @@
 
           <!-- 工具列：即時搜尋與多條件篩選 -->
           <div class="filter-toolbar" style="margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;">
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
               <input
                 type="text"
                 id="candidate-search-input"
                 placeholder="搜尋考生ID、姓名、身分證字號、學歷、經歷..."
                 oninput="renderMasterCandidatesTable()"
-                style="width: 340px; height: 38px; border-radius: 8px; border: 1px solid #cbd5e1; padding: 6px 12px; font-size: 14px;"
+                style="width: 100%; max-width: 340px; height: 38px; border-radius: 8px; border: 1px solid #cbd5e1; padding: 6px 12px; font-size: 14px;"
               />
               <select
                 id="candidate-cert-filter"
@@ -188,7 +188,7 @@
           </div>
 
           <div class="table-wrapper">
-            <table style="table-layout: fixed;">
+            <table style="table-layout: fixed; min-width: 680px;">
               <thead>
                 <tr>
                   <th style="width: 160px; text-align: center;">科別代碼 (ID)</th>
