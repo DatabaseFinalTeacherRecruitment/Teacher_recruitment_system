@@ -209,7 +209,7 @@ CHECK (secondary_rank > 0);
 ALTER TABLE exam_application
 ADD CONSTRAINT uq_secondary_rank
 UNIQUE (
-    application_id,
+    session_id,
     subject_id,
     secondary_result,
     secondary_rank
@@ -223,10 +223,3 @@ CREATE TABLE APPLICATION_COI_DECLARATION(
     PRIMARY KEY (application_id, stakeholder_name),
     FOREIGN KEY (application_id) REFERENCES EXAM_APPLICATION (application_id)
 );
-
-INSERT INTO SUBJECT (subject_id, subject_name) VALUES
-('CH', '國文'), ('MA', '數學'), ('EN', '英文'), ('HI', '歷史'),
-('GE', '地理'), ('CI', '公民'), ('PH', '物理'), ('CE', '化學'),
-('BI', '生物'), ('ES', '地科'), ('PE', '體育'), ('AR', '美術'), ('MU', '音樂');
-
-DELETE FROM SUBJECT;
