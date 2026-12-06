@@ -197,6 +197,14 @@ def test_full_flow(apps):
     rec = cand.get("/api/candidate/get-applied-events").json["applied_events"][0]
     assert rec["ticket_no"] == ticket and rec["prelim_score"] == "88.50" and rec["prelim_result"] == "錄取複試"
     assert rec["secondary_result"] == "尚未開放查詢"
+    # 全員逕行複試（沒有初試分數）：考生端顯示「逕行複試」，不是「缺考」
+    assert admin.post("/api/admin/update-prelim-scores/11593", json={ticket: ""}).json["ok"]
+    assert admin.post("/api/admin/update-prelim-results/11593", json={ticket: "錄取複試"}).json["ok"]
+    rec = cand.get("/api/candidate/get-applied-events").json["applied_events"][0]
+    assert rec["prelim_score"] == "逕行複試" and rec["prelim_result"] == "錄取複試"
+    assert admin.post("/api/admin/update-prelim-scores/11593", json={ticket: 88.5}).json["ok"]  # 還原
+    assert admin.post("/api/admin/update-prelim-results/11593", json={ticket: "錄取複試"}).json["ok"]
+    assert admin.post("/api/admin/update-secondary-results/11593", json={ticket: "正取1"}).json["ok"]
 
     # ---- 匯出 PDF ----
     r = admin.post("/api/admin/export-resumes", json={"targets": [{"id": cid, "event": "11593"}]})

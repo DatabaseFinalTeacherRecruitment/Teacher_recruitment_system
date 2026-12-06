@@ -1155,12 +1155,20 @@ def get_candidate_applied_events(user_id: str) -> list:
     for a in rows:
         v = C.candidate_view(a, now)
         sc = lambda x: f"{x:.2f}" if x is not None else "缺考"  # noqa: E731
+        if v["prelim_score"] is not None:
+            prelim_text = sc(v["prelim_score"])
+        elif not a["ticket_number"]:
+            prelim_text = "—"            # 未配發准考證（未繳費）：沒有應考，不是缺考
+        elif a["prelim_result"] == "通過":
+            prelim_text = "逕行複試"      # 全員逕行複試：免初試，沒有初試分數
+        else:
+            prelim_text = "缺考"
         out.append({
             "event_code": a["session_id"],
             "event_title": a["session_name"],
             "subject_name": subject_label(a["subject_name"]),
             "ticket_no": (v["ticket_number"] or "尚未配發") if v["ticket_published"] else NOT_OPEN,
-            "prelim_score": sc(v["prelim_score"]) if v["prelim_published"] else NOT_OPEN,
+            "prelim_score": prelim_text if v["prelim_published"] else NOT_OPEN,
             "prelim_result": (prelim_ui(v["prelim_result"]) or "尚未核定") if v["prelim_published"] else NOT_OPEN,
             "secondary_score": (sc(v["secondary_score"]) if v["is_secondary_qualified"] else "—")
             if v["secondary_published"] else NOT_OPEN,
