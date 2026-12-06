@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="zh-tw">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>{{ school_name }}教師甄選 — 試務管理系統</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  </head>
+  <body class="admin-page">
+    <!-- 頂部系統導航列 -->
+    <header class="navbar">
+      <div class="nav-brand">
+        <div class="brand-text">
+          <h1>{{ school_name }}教師甄選</h1>
+          <p>試務管理系統</p>
+        </div>
+      </div>
+
+      <div class="nav-user">
+        <div class="admin-pill">
+          <span id="current-admin-name">{{ session.get("username", "admin") }}</span>
+        </div>
+        <button class="btn-outline-red" onclick="handleAdminLogout()">
+          登出
+        </button>
+      </div>
+    </header>
+
+    <!-- 頁面主體 -->
+    <main>
+      <!-- 主要功能頁籤切換欄 -->
+      <nav class="tabs-bar">
+        <button class="tab-btn active" id="tab-nav-sessions" onclick="switchAdminTab('tab-sessions')">
+          <span class="tab-badge">1</span>
+          <span>甄選場次建立與管理</span>
+        </button>
+        <button class="tab-btn" id="tab-nav-candidates" onclick="switchAdminTab('tab-all-candidates')">
+          <span class="tab-badge">2</span>
+          <span>全體註冊考生資料</span>
+        </button>
+        <button class="tab-btn" id="tab-nav-subjects" onclick="switchAdminTab('tab-subjects')">
+          <span class="tab-badge">3</span>
+          <span>招考科別代碼管理</span>
+        </button>
+      </nav>
+
+      <!-- ================= 模組一：甄選場次建立與專案管理 ================= -->
+      <section id="tab-sessions" class="tab-pane active">
+        <!-- 視圖 1：甄選場次列表 -->
+        <div id="session-list-view">
+          <div class="section-card">
+            <div class="card-header">
+              <div>
+                <h2>甄選試務場次列表</h2>
+              </div>
+              <div class="header-actions" style="display: flex; align-items: center; gap: 10px;">
+                <button
+                  type="button"
+                  id="hide-ended-events-btn"
+                  onclick="toggleHideEndedEvents()"
+                  class="btn btn-outline"
+                  style="font-size: 13px; padding: 7px 14px;"
+                >
+                  隱藏已結束
+                </button>
+                <button class="btn btn-create-exam" onclick="openCreateExamModal()">+ 建立新甄選場次</button>
+              </div>
+            </div>
+
+            <div class="table-wrapper">
+              <table style="table-layout: fixed; min-width: 960px;">
+                <thead>
+                  <tr>
+                    <th style="width: 88px; text-align: center;">場次代碼</th>
+                    <th style="width: 225px; text-align: left;">甄選考試名稱</th>
+                    <th style="text-align: left;">招考科別與缺額</th>
+                    <th style="width: 145px; text-align: center;">報名起訖時間</th>
+                    <th style="width: 112px; text-align: center;">初試日期</th>
+                    <th style="width: 112px; text-align: center;">複試日期</th>
+                    <th style="width: 108px; text-align: center;">查看詳情</th>
+                  </tr>
+                </thead>
+                <tbody id="session-table-tbody">
+                  <!-- 動態由 JavaScript 載入渲染 -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 模組二：全體註冊考生資料 ================= -->
+      <section id="tab-all-candidates" class="tab-pane">
+        <div class="section-card">
+          <div class="card-header">
+            <div>
+              <h2>全體註冊考生資料</h2>
+            </div>
+          </div>
+
+          <!-- 工具列：即時搜尋與多條件篩選 -->
+          <div class="filter-toolbar" style="margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <input
+                type="text"
+                id="candidate-search-input"
+                placeholder="搜尋考生ID、姓名、身分證字號、學歷、經歷..."
+                oninput="renderMasterCandidatesTable()"
+                style="width: 100%; max-width: 340px; height: 38px; border-radius: 8px; border: 1px solid #cbd5e1; padding: 6px 12px; font-size: 14px;"
+              />
+              <select
+                id="candidate-cert-filter"
+                onchange="renderMasterCandidatesTable()"
+                style="width: auto; height: 38px; border-radius: 8px; border: 1px solid #cbd5e1; padding: 6px 12px; font-size: 14px; background: #ffffff; color: #334155; cursor: pointer;"
+              >
+                <option value="">全部教師證科別</option>
+              </select>
+              <button
+                type="button"
+                id="candidate-search-clear-btn"
+                onclick="clearCandidateSearch()"
+                class="btn btn-outline"
+                style="height: 38px; padding: 0 14px; font-size: 13.5px; display: none; white-space: nowrap;"
+              >
+                清除條件
+              </button>
+            </div>
+            <div style="font-size: 13.5px; color: #64748b;" id="candidate-count-stats">
+              共 0 位
+            </div>
+          </div>
+
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width: 70px; text-align: center;">考生ID</th>
+                  <th style="width: 85px;">姓名</th>
+                  <th style="width: 115px;">身分證字號</th>
+                  <th>教師證書科別</th>
+                  <th>最高學歷</th>
+                  <th>最近經歷</th>
+                  <th style="width: 95px; text-align: center;">初試均分</th>
+                  <th style="width: 95px; text-align: center;">複試均分</th>
+                  <th style="width: 88px; text-align: center;">完整履歷</th>
+                </tr>
+              </thead>
+              <tbody id="all-candidates-master-tbody">
+                <!-- 動態由 JavaScript 載入渲染 -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 模組三：招考科別代碼管理 ================= -->
+      <section id="tab-subjects" class="tab-pane">
+        <div class="section-card">
+          <div class="card-header">
+            <div>
+              <h2>招考科別代碼管理</h2>
+            </div>
+            <div class="header-actions">
+              <button class="btn btn-create-exam" onclick="openCreateSubjectModal()">+ 新增科別代碼</button>
+            </div>
+          </div>
+
+          <!-- 工具列：即時搜尋與統計 -->
+          <div class="filter-toolbar">
+            <div class="search-box">
+              <input
+                type="text"
+                id="subject-search-input"
+                placeholder="搜尋科別代碼 (例: CM) 或科別名稱 (例: 化學科)..."
+                oninput="renderSubjectManagementTable()"
+                style="width: 320px;"
+              />
+            </div>
+            <div style="font-size: 13.5px; color: #64748b;" id="subject-count-stats">
+              共 44 個科別代碼
+            </div>
+          </div>
+
+          <div class="table-wrapper">
+            <table style="table-layout: fixed; min-width: 680px;">
+              <thead>
+                <tr>
+                  <th style="width: 160px; text-align: center;">科別代碼 (ID)</th>
+                  <th>科別名稱</th>
+                  <th style="text-align: center; width: 220px;">
+                    <div style="display: inline-flex; align-items: center; gap: 6px;">
+                      <span>開缺紀錄</span>
+                      <button
+                        type="button"
+                        id="subject-opened-only-btn"
+                        onclick="toggleOpenedSubjectsOnly()"
+                        style="font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid #cbd5e1; background: #ffffff; color: #64748b; cursor: pointer; font-weight: 500;"
+                      >
+                        僅看曾開缺
+                      </button>
+                    </div>
+                  </th>
+                  <th style="text-align: center; width: 150px;">操作</th>
+                </tr>
+              </thead>
+              <tbody id="subject-management-tbody">
+                <!-- 動態由 JavaScript 載入渲染 -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ================= 建立新甄選場次 彈窗 (Modal) ================= -->
+    <div id="create-exam-modal" class="modal-backdrop">
+      <div class="modal-content create-exam-modal-content">
+        <div class="modal-header create-exam-modal-header">
+          <div>
+            <h3>建立新甄選場次</h3>
+            <p>設定場次基本資訊、招考科別缺額與關鍵期程</p>
+          </div>
+          <button type="button" class="modal-close-btn" onclick="closeCreateExamModal()">&times;</button>
+        </div>
+
+        <form id="create-exam-form" class="create-exam-form" onsubmit="handleCreateExamSubmit(event)">
+          <!-- 區塊一：基本資訊 -->
+          <div class="create-exam-section">
+            <div class="create-exam-section-title">基本資訊</div>
+            <div class="create-exam-grid">
+              <div class="form-field">
+                <label for="modal-session-id">場次代碼</label>
+                <input
+                  type="text"
+                  id="modal-session-id"
+                  value="11403"
+                  placeholder="例如：11403"
+                  class="input-code"
+                  required
+                />
+              </div>
+
+              <div class="form-field">
+                <label for="modal-fee">報名費用（新台幣）</label>
+                <input type="number" id="modal-fee" value="500" min="0" step="100" required />
+              </div>
+
+              <div class="form-field create-exam-full">
+                <label for="modal-session-name">甄選場次全稱</label>
+                <input
+                  type="text"
+                  id="modal-session-name"
+                  value="114學年度代理教師甄選（二招）"
+                  placeholder="例如：114學年度代理教師甄選（二招）"
+                  required
+                />
+              </div>
+
+              <div class="form-field">
+                <label for="modal-exam-type">甄選類型</label>
+                <select id="modal-exam-type" onchange="handleExamTypeChange(this.value)">
+                  <option value="regular">正式教師甄選</option>
+                  <option value="parttime">兼任教師甄選</option>
+                  <option value="sub_1">代理代課教師甄選（一招）</option>
+                  <option value="sub_2" selected>代理代課教師甄選（二招）</option>
+                  <option value="sub_3">代理代課教師甄選（三招及以上）</option>
+                </select>
+              </div>
+
+              <div class="form-field">
+                <label for="modal-eligibility-display">法定應考門檻（自動對應）</label>
+                <input
+                  type="text"
+                  id="modal-eligibility-display"
+                  value="修畢師資職前教育課程者"
+                  class="input-readonly-highlight"
+                  readonly
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- 區塊二：招考科別與缺額 -->
+          <div class="create-exam-section">
+            <div class="create-exam-section-head">
+              <div class="create-exam-section-title">招考科別與缺額</div>
+              <button type="button" class="btn btn-outline create-exam-add-btn" onclick="addSubjectRow()">
+                + 新增科別
+              </button>
+            </div>
+
+            <div id="subject-rows-container" class="create-exam-subject-list">
+              <!-- 動態由 JavaScript 載入 -->
+            </div>
+          </div>
+
+          <!-- 區塊三：試務期程時間軸 -->
+          <div class="create-exam-section">
+            <div class="create-exam-section-title">
+              重要期程時間軸
+              <span class="create-exam-section-hint">（依時間先後順序設定各階段起始與開放時間）</span>
+            </div>
+
+            <div class="create-exam-timeline">
+              <div class="create-exam-timeline-row">
+                <div class="create-exam-timeline-node">
+                  <span class="create-exam-timeline-line"></span>
+                  <span class="create-exam-timeline-dot"></span>
+                  <label for="date-inquiry-start" class="create-exam-timeline-label">查詢開放</label>
+                </div>
+                <div class="create-exam-timeline-input">
+                  <input type="datetime-local" id="date-inquiry-start" value="2026-12-01T09:00" required />
+                </div>
+              </div>
+
+              <div class="create-exam-timeline-row">
+                <div class="create-exam-timeline-node">
+                  <span class="create-exam-timeline-line"></span>
+                  <span class="create-exam-timeline-dot"></span>
+                  <label for="date-reg-start" class="create-exam-timeline-label">報名起始</label>
+                </div>
+                <div class="create-exam-timeline-input">
+                  <input type="datetime-local" id="date-reg-start" value="2026-12-05T09:00" required />
+                </div>
+              </div>
+
+              <div class="create-exam-timeline-row">
+                <div class="create-exam-timeline-node">
+                  <span class="create-exam-timeline-line"></span>
+                  <span class="create-exam-timeline-dot"></span>
+                  <label for="date-reg-end" class="create-exam-timeline-label">報名截止</label>
+                </div>
+                <div class="create-exam-timeline-input">
+                  <input type="datetime-local" id="date-reg-end" value="2026-12-15T17:00" required />
+                </div>
+              </div>
+
+              <div class="create-exam-timeline-row">
+                <div class="create-exam-timeline-node">
+                  <span class="create-exam-timeline-line"></span>
+                  <span class="create-exam-timeline-dot"></span>
+                  <label for="modal-ticket-open-at" class="create-exam-timeline-label">准考證號碼開放查詢</label>
+                </div>
+                <div class="create-exam-timeline-input">
+                  <input type="datetime-local" id="modal-ticket-open-at" value="2026-12-16T10:00" />
+                </div>
+              </div>
+
+              <div class="create-exam-timeline-row">
+                <div class="create-exam-timeline-node">
+                  <span class="create-exam-timeline-line"></span>
+                  <span class="create-exam-timeline-dot"></span>
+                  <label for="date-prelim" class="create-exam-timeline-label">初選日期</label>
+                </div>
+                <div class="create-exam-timeline-input">
+                  <input type="datetime-local" id="date-prelim" value="2026-12-20T09:00" required />
+                </div>
+              </div>
+
+              <div class="create-exam-timeline-row">
+                <div class="create-exam-timeline-node">
+                  <span class="create-exam-timeline-line"></span>
+                  <span class="create-exam-timeline-dot"></span>
+                  <label for="modal-prelim-open-at" class="create-exam-timeline-label">初試成績與結果開放查詢</label>
+                </div>
+                <div class="create-exam-timeline-input">
+                  <input type="datetime-local" id="modal-prelim-open-at" value="2026-12-22T12:00" />
+                </div>
+              </div>
+
+              <div class="create-exam-timeline-row">
+                <div class="create-exam-timeline-node">
+                  <span class="create-exam-timeline-line"></span>
+                  <span class="create-exam-timeline-dot"></span>
+                  <label for="date-secondary-exam" class="create-exam-timeline-label">複選日期</label>
+                </div>
+                <div class="create-exam-timeline-input">
+                  <input type="datetime-local" id="date-secondary-exam" value="2026-12-28T09:00" required />
+                </div>
+              </div>
+
+              <div class="create-exam-timeline-row">
+                <div class="create-exam-timeline-node">
+                  <span class="create-exam-timeline-line"></span>
+                  <span class="create-exam-timeline-dot"></span>
+                  <label for="modal-secondary-open-at" class="create-exam-timeline-label">複試成績與結果開放查詢</label>
+                </div>
+                <div class="create-exam-timeline-input">
+                  <input type="datetime-local" id="modal-secondary-open-at" value="2026-12-30T16:00" />
+                </div>
+              </div>
+
+              <div class="create-exam-timeline-row is-last">
+                <div class="create-exam-timeline-node">
+                  <span class="create-exam-timeline-dot"></span>
+                  <label for="date-inquiry-end" class="create-exam-timeline-label">查詢截止日</label>
+                </div>
+                <div class="create-exam-timeline-input">
+                  <input type="datetime-local" id="date-inquiry-end" value="2027-01-15T17:00" required />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="create-exam-modal-actions">
+            <button type="button" class="btn btn-outline" onclick="closeCreateExamModal()">取消</button>
+            <button type="submit" class="btn btn-primary create-exam-submit-btn">儲存</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ================= 檢視考生履歷快照 彈窗 (Modal) ================= -->
+    <div id="resume-snapshot-modal" class="modal-backdrop">
+      <div class="modal-content" style="max-width: 860px; max-height: 90vh;">
+        <div class="modal-header">
+          <div>
+            <h3 id="snapshot-title" style="margin: 0; font-size: 18px; font-weight: 700; color: #0f172a;">調閱報名履歷快照</h3>
+            <p id="snapshot-subtitle" style="font-size: 13px; color: #64748b; margin: 4px 0 0 0;">
+              報名登記當下所凍結之履歷快照
+            </p>
+          </div>
+          <button class="modal-close-btn" onclick="closeResumeSnapshotModal()">&times;</button>
+        </div>
+
+        <div id="snapshot-content-body" style="overflow-y: auto; max-height: calc(90vh - 170px); padding-right: 4px;">
+          <!-- 動態載入履歷內容 -->
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid #e2e8f0; padding-top: 14px; margin-top: 4px;">
+          <button class="btn btn-outline" onclick="closeResumeSnapshotModal()">關閉</button>
+          <button class="btn btn-primary" onclick="window.print()">列印此考生履歷</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= 批次比對繳費名單勾選 彈窗 (Modal) ================= -->
+    <div id="payment-match-modal" class="modal-backdrop">
+      <div class="modal-content" style="max-width: 650px;">
+        <div class="modal-header">
+          <div>
+            <h3 style="margin: 0; font-size: 18px; font-weight: 700; color: #0f172a;">批次比對繳費名單並自動勾選</h3>
+            <p style="font-size: 13px; color: #64748b; margin: 4px 0 0 0;">
+              貼上出納組繳費轉帳備註資料，系統將逐筆核對場次並自動勾選未配發准考證之報名考生。
+            </p>
+          </div>
+          <button class="modal-close-btn" onclick="closePaymentMatchModal()">&times;</button>
+        </div>
+
+        <div style="padding: 16px 0;">
+          <div style="font-size: 13px; color: #475569; margin-bottom: 8px; line-height: 1.5;">
+            當前場次代碼：<strong id="payment-match-session-id" style="color: #0284c7; font-family: monospace;">11402</strong><br>
+            <span style="color: #64748b; font-size: 12.5px;">備註格式例如：<code style="background: #f1f5f9; padding: 2px 4px; border-radius: 4px;">11402CHA123456789</code>（場次代碼+科別代碼+身分證字號），支援以換行、逗號或空格分隔多筆資料。</span>
+          </div>
+
+          <textarea
+            id="payment-match-textarea"
+            rows="7"
+            placeholder="請輸入繳費備註資料，例如：&#10;11402CHA123456789,&#10;11402CHA123456780"
+            style="width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: monospace; font-size: 13px; box-sizing: border-box; resize: vertical;"
+          ></textarea>
+
+          <!-- 比對結果反饋區塊 -->
+          <div id="payment-match-result" style="display: none; margin-top: 14px; max-height: 220px; overflow-y: auto;">
+            <!-- 動態填入比對結果 -->
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);">
+          <button type="button" class="btn btn-outline" onclick="closePaymentMatchModal()">取消</button>
+          <button type="button" class="btn btn-primary" onclick="executePaymentMatch()">開始比對並勾選</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= 瀏覽全體考生完整履歷與歷次應考紀錄 彈窗 (Modal) ================= -->
+    <div id="candidate-profile-modal" class="modal-backdrop">
+      <div class="modal-content" style="max-width: 980px; max-height: 92vh; display: flex; flex-direction: column; padding: 22px 24px;">
+        <div class="modal-header" style="margin-bottom: 14px; border-bottom: 1.5px solid #0f766e; padding-bottom: 10px;">
+          <div>
+            <h3 id="candidate-profile-title" style="color: #0f766e; font-size: 18px; margin: 0;">應考人完整履歷與歷次應考紀錄</h3>
+            <p id="candidate-profile-subtitle" style="font-size: 13px; color: #64748b; margin-top: 3px; margin-bottom: 0;">
+              檢視考生個人履歷表（含編輯版本歷程切換與後台編輯）及歷次甄選考試成績
+            </p>
+          </div>
+          <button class="modal-close-btn" onclick="closeCandidateProfileModal()">&times;</button>
+        </div>
+
+        <div style="flex: 1; overflow-y: auto; padding-right: 6px;">
+          <!-- 區塊一：個人履歷表 -->
+          <div>
+            <!-- 上方控制列：拖拉桿顯示過去編輯紀錄 + 右邊進入編輯模式按鈕 -->
+            <div class="resume-history-toolbar">
+              <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; flex: 1;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span style="font-size: 13.5px; font-weight: 700; color: #0f172a;">履歷編輯歷程：</span>
+                  <input
+                    type="range"
+                    id="resume-version-slider"
+                    min="0"
+                    max="2"
+                    value="2"
+                    step="1"
+                    style="width: 200px; cursor: pointer; accent-color: #0f766e;"
+                    oninput="handleResumeVersionSlide(this.value)"
+                  />
+                  <span id="slider-version-tag" class="badge badge-green" style="font-size: 12px; font-weight: 700;">版本 3 (最新)</span>
+                </div>
+                <div id="slider-version-desc" style="font-size: 12.5px; color: #475569;">
+                  <!-- 動態顯示版本時間點與修改說明 -->
+                </div>
+              </div>
+
+              <!-- 右側：進入編輯模式按鈕群 -->
+              <div id="candidate-profile-edit-actions" style="display: flex; gap: 8px;">
+                <button id="btn-enter-edit-mode" class="btn btn-outline" style="font-size: 13px; padding: 6px 14px; font-weight: 600;" onclick="toggleCandidateEditMode(true)">
+                  進入編輯模式
+                </button>
+                <button id="btn-save-edit-mode" class="btn btn-primary" style="display: none; font-size: 13px; padding: 6px 14px;" onclick="saveCandidateProfileEdit()">
+                  儲存修改履歷
+                </button>
+                <button id="btn-cancel-edit-mode" class="btn btn-outline" style="display: none; font-size: 13px; padding: 6px 14px;" onclick="toggleCandidateEditMode(false)">
+                  取消編輯
+                </button>
+              </div>
+            </div>
+
+            <!-- 下方：個人履歷表（與登記報考前預覽相同，完全無利益衝突迴避情事申報） -->
+            <div id="candidate-resume-view-container" class="resume-preview-container">
+              <!-- 動態由 JavaScript 載入個人履歷表 -->
+            </div>
+          </div>
+
+          <!-- 區塊二：歷史參加過哪些場次的考試的表 -->
+          <div class="section-card" style="margin-top: 24px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px 20px; background: #ffffff;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1.5px solid #0f766e; padding-bottom: 8px;">
+              <h3 style="font-size: 16px; font-weight: 700; color: #0f766e; margin: 0;">
+                歷史甄選考試場次與應考成績紀錄
+              </h3>
+              <span id="candidate-exam-count-badge" style="font-size: 13px; color: #64748b; font-weight: 600;">共應考 0 次</span>
+            </div>
+
+            <div class="table-wrapper">
+              <table style="width: 100%;">
+                <thead>
+                  <tr style="background: #f8fafc; font-size: 13px;">
+                    <th>參加考試場次</th>
+                    <th>報考科別</th>
+                    <th style="text-align: center; width: 110px;">初試成績</th>
+                    <th style="text-align: center; width: 120px;">初試排名</th>
+                    <th style="text-align: center; width: 110px;">複試成績</th>
+                    <th style="text-align: center; width: 120px;">複試排名</th>
+                    <th style="text-align: center; width: 110px;">繳費狀態註記</th>
+                  </tr>
+                </thead>
+                <tbody id="candidate-exam-history-tbody">
+                  <!-- 動態渲染歷史場次成績 -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; border-top: 1px solid #e2e8f0; padding-top: 12px;">
+          <button class="btn btn-outline" onclick="closeCandidateProfileModal()">關閉</button>
+          <button class="btn btn-primary" onclick="window.print()">列印此考生履歷與紀錄</button>
+        </div>
+      </div>
+    </div>
+
+
+    <!-- ================= 匯出全體考生履歷總冊 彈窗 (Modal) ================= -->
+    <div id="export-resumes-modal" class="modal-backdrop">
+      <div class="modal-content" style="max-width: 900px;">
+        <div class="modal-header">
+          <div>
+            <h3>全體報名考生書面履歷總冊 (存檔與列印格式)</h3>
+            <p style="font-size: 13px; color: #64748b;">
+              符合期末專題計劃需求：匯出所有報名考生之履歷為書面格式，供主辦方存檔或列印
+            </p>
+          </div>
+          <button class="modal-close-btn" onclick="closeExportResumesModal()">&times;</button>
+        </div>
+
+        <div id="export-resumes-container" style="display: flex; flex-direction: column; gap: 20px;">
+          <!-- 動態渲染所有考生書面檔案清冊 -->
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px;">
+          <button class="btn btn-outline" onclick="closeExportResumesModal()">關閉</button>
+          <button class="btn btn-primary" onclick="window.print()">列印全體考生履歷總冊</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= 新增招考科別 彈窗 (Modal) ================= -->
+    <div id="subject-modal" class="modal-backdrop">
+      <div class="modal-content" style="max-width: 420px; width: 100%; padding: 24px;">
+        <div class="modal-header" style="padding: 0 0 14px 0;">
+          <h3 style="margin: 0; font-size: 18px; color: #0f172a;">新增科別代碼</h3>
+          <button class="modal-close-btn" onclick="closeSubjectModal()">&times;</button>
+        </div>
+
+        <form id="add-subject-form" onsubmit="handleSubjectSubmit(event)">
+          <div style="display: flex; flex-direction: column; gap: 14px; margin-top: 16px;">
+            <div class="form-field">
+              <label for="modal-subject-code" style="font-weight: 600; font-size: 13.5px;">科別代碼</label>
+              <input
+                type="text"
+                id="modal-subject-code"
+                maxlength="10"
+                placeholder="例如：CM、EN、MA"
+                style="text-transform: uppercase; font-family: monospace; font-weight: 700;"
+                required
+              />
+            </div>
+
+            <div class="form-field">
+              <label for="modal-subject-name" style="font-weight: 600; font-size: 13.5px;">科別名稱</label>
+              <input
+                type="text"
+                id="modal-subject-name"
+                placeholder="例如：化學科、資訊科技科"
+                required
+              />
+            </div>
+          </div>
+
+          <div style="margin-top: 22px; display: flex; justify-content: flex-end; gap: 10px;">
+            <button type="button" class="btn btn-outline" onclick="closeSubjectModal()">取消</button>
+            <button type="submit" class="btn btn-primary" style="padding: 8px 18px;">儲存</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ================= 檢視科別歷次招考場次紀錄 彈窗 (Modal) ================= -->
+    <div id="subject-events-modal" class="modal-backdrop">
+      <div class="modal-content" style="max-width: 620px; padding: 24px 28px;">
+        <div class="modal-header" style="padding: 0 0 14px 0;">
+          <h3 id="subject-events-modal-title" style="margin: 0; font-size: 18px; color: #0f172a;">歷次招考場次紀錄</h3>
+          <button type="button" class="modal-close-btn" onclick="closeSubjectEventsModal()">&times;</button>
+        </div>
+
+        <div class="table-wrapper" style="margin-top: 14px;">
+          <table style="width: 100%; border-collapse: collapse; margin: 0;">
+            <thead>
+              <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0; font-size: 13px; color: #475569;">
+                <th style="padding: 10px 12px; text-align: center; width: 100px;">場次代碼</th>
+                <th style="padding: 10px 12px; text-align: left;">甄選考試名稱</th>
+                <th style="padding: 10px 12px; text-align: center; width: 110px;">查看詳情</th>
+              </tr>
+            </thead>
+            <tbody id="subject-events-modal-tbody">
+              <!-- 動態由 JavaScript 填入 -->
+            </tbody>
+          </table>
+        </div>
+
+        <div style="margin-top: 18px; display: flex; justify-content: flex-end;">
+          <button type="button" class="btn btn-outline" onclick="closeSubjectEventsModal()">關閉</button>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      <p>{{ school_name }}教務處</p>
+    </footer>
+
+    <!-- 匯入依據 demo/db/*.csv 產生的實體資料庫主檔 -->
+    <script src="candidates_data.js"></script>
+
+    <!-- 腳本邏輯 -->
+    <script src="{{ url_for('static', filename='js/admin_home.js') }}"></script>
+  </body>
+</html>

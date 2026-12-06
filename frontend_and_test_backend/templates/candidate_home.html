@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-tw">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>{{ school_name }}教師甄選 — 報名與查詢系統</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  </head>
+  <body class="admin-page">
+    <!-- 頂部導航列（與管理者後台風格一致） -->
+    <header class="navbar">
+      <div class="nav-brand">
+        <div class="brand-text">
+          <h1>{{ school_name }}教師甄選</h1>
+          <p>報名與查詢系統</p>
+        </div>
+      </div>
+
+      <div class="nav-user">
+        <div class="admin-pill">
+          <span>{{ session.get("candidate_name", "考生") }}</span>
+        </div>
+        <button class="btn-outline-red" onclick="handleCandidateLogout()">登出</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- 主要功能頁籤（1. 開放報名的場次 ｜ 2. 查看已報名的場次 ｜ 3. 維護個人履歷表） -->
+      <nav class="tabs-bar">
+        <button class="tab-btn active" id="tab-nav-open-events" onclick="switchCandidateTab('tab-open-events')">
+          <span class="tab-badge">1</span>
+          <span>開放報名的場次</span>
+        </button>
+        <button class="tab-btn" id="tab-nav-applied-events" onclick="switchCandidateTab('tab-applied-events')">
+          <span class="tab-badge">2</span>
+          <span>查看報名的場次</span>
+        </button>
+        <button class="tab-btn" onclick="window.location.href='/profile/{{ session.get('user_id', '1') }}/edit'">
+          <span class="tab-badge">3</span>
+          <span>維護個人履歷表</span>
+        </button>
+      </nav>
+
+      <!-- ================= 頁籤一：開放報名的場次 ================= -->
+      <section id="tab-open-events" class="tab-pane active">
+        <div class="section-card">
+          <div class="card-header">
+            <div>
+              <h2>開放報名的場次</h2>
+            </div>
+          </div>
+
+          <div class="table-wrapper">
+            <table style="table-layout: fixed; min-width: 880px;">
+              <thead>
+                <tr>
+                  <th style="width: 240px; text-align: left;">甄選考試名稱</th>
+                  <th style="text-align: left;">招考科別與缺額</th>
+                  <th style="width: 150px; text-align: center;">報名起訖日期</th>
+                  <th style="width: 112px; text-align: center;">初試日期</th>
+                  <th style="width: 112px; text-align: center;">複試日期</th>
+                  <th style="width: 112px; text-align: center;">操作</th>
+                </tr>
+              </thead>
+              <tbody id="candidate-open-events-tbody">
+                <!-- 動態由 JavaScript 渲染 -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 頁籤二：查看已報名的場次（進行中 / 過去） ================= -->
+      <section id="tab-applied-events" class="tab-pane">
+        <!-- 區塊一：進行中的場次 -->
+        <div class="section-card">
+          <div class="card-header">
+            <div>
+              <h2>進行中的場次</h2>
+            </div>
+          </div>
+
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th style="text-align: left;">甄選考試名稱</th>
+                  <th style="width: 96px; text-align: center;">報考科別</th>
+                  <th style="width: 130px; text-align: center;">准考證號碼</th>
+                  <th style="width: 96px; text-align: center;">初試分數</th>
+                  <th style="width: 108px; text-align: center;">初試結果</th>
+                  <th style="width: 108px; text-align: center;">複試分數</th>
+                  <th style="width: 108px; text-align: center;">複試結果</th>
+                  <th style="text-align: left;">備註</th>
+                  <th style="width: 120px; text-align: center;">繳費資訊</th>
+                </tr>
+              </thead>
+              <tbody id="candidate-ongoing-events-tbody">
+                <!-- 動態由 JavaScript 渲染 -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 區塊二：過去的場次 -->
+        <div class="section-card">
+          <div class="card-header">
+            <div>
+              <h2>過去的場次</h2>
+            </div>
+          </div>
+
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th style="text-align: left;">甄選考試名稱</th>
+                  <th style="width: 96px; text-align: center;">報考科別</th>
+                  <th style="width: 130px; text-align: center;">准考證號碼</th>
+                  <th style="width: 96px; text-align: center;">初試分數</th>
+                  <th style="width: 108px; text-align: center;">初試結果</th>
+                  <th style="width: 108px; text-align: center;">複試分數</th>
+                  <th style="width: 108px; text-align: center;">複試結果</th>
+                  <th style="text-align: left;">備註</th>
+                  <th style="width: 120px; text-align: center;">繳費資訊</th>
+                </tr>
+              </thead>
+              <tbody id="candidate-past-events-tbody">
+                <!-- 動態由 JavaScript 渲染 -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>{{ school_name }}教務處</p>
+    </footer>
+
+    <!-- 查看繳費資訊彈窗 -->
+    <div id="payment-info-modal" class="modal-overlay" onclick="if (event.target === this) closePaymentInfoModal();">
+      <div class="modal-box" style="max-width: 520px;">
+        <div class="modal-header">
+          <div>
+            <h3>繳費資訊</h3>
+            <p id="modal-payment-event-title">—</p>
+          </div>
+          <button type="button" class="modal-close-btn" onclick="closePaymentInfoModal()" aria-label="關閉">&times;</button>
+        </div>
+
+        <div style="padding: 20px 24px;">
+          <div class="payment-card" style="margin-bottom: 0;">
+            <div class="payment-row">
+              <span class="payment-label">分行</span>
+              <span class="payment-value" id="modal-payment-bank-name">—</span>
+            </div>
+            <div class="payment-row">
+              <span class="payment-label">帳號</span>
+              <span class="payment-value" id="modal-payment-bank-account" style="font-family: monospace;">—</span>
+            </div>
+            <div class="payment-row">
+              <span class="payment-label">戶名</span>
+              <span class="payment-value" id="modal-payment-account-name">—</span>
+            </div>
+            <div class="payment-row">
+              <span class="payment-label">費用</span>
+              <span class="payment-value" id="modal-payment-fee" style="color: #0f766e; font-size: 16px;">—</span>
+            </div>
+            <div style="margin-top: 8px;">
+              <div class="remark-highlight-box">
+                <div>
+                  <span style="font-size: 12px; color: #64748b; display: block;">代號（匯款備註請填寫此代號）：</span>
+                  <span class="remark-code" id="modal-payment-code">—</span>
+                </div>
+                <button type="button" class="btn btn-outline" style="font-size: 12.5px; padding: 6px 12px;" onclick="copyPaymentCode()">複製代號</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="padding: 14px 24px 20px; display: flex; justify-content: flex-end; border-top: 1px solid var(--slate-200);">
+          <button type="button" class="btn btn-primary" onclick="closePaymentInfoModal()">關閉</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/candidate_home.js') }}"></script>
+  </body>
+</html>

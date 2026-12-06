@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh-tw">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>{{ school_name }}教師甄選 — {{ "報名與查詢系統" if session.get("role") == "candidate" else "試務管理系統" }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+    <style>
+      .resume-edit-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .resume-section-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 22px 24px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+      }
+      .resume-section-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding-bottom: 12px;
+        margin-bottom: 16px;
+        border-bottom: 1px solid #f1f5f9;
+      }
+      .resume-section-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: #0f172a;
+      }
+      .resume-section-badge {
+        font-size: 12px;
+        font-weight: 600;
+        color: #0f766e;
+        background: #f0fdfa;
+        padding: 3px 10px;
+        border-radius: 9999px;
+      }
+      .basic-info-layout {
+        display: flex;
+        gap: 24px;
+        align-items: flex-start;
+      }
+      @media (max-width: 768px) {
+        .basic-info-layout {
+          flex-direction: column;
+        }
+      }
+      .photo-column {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        width: 120px;
+        flex-shrink: 0;
+      }
+      .photo-preview {
+        width: 110px;
+        height: 140px;
+        border-radius: 10px;
+        overflow: hidden;
+        border: 2px solid #e2e8f0;
+        background: #f1f5f9;
+      }
+      .photo-preview img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .grid-1 {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+      }
+      .grid-3 {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+      }
+      @media (max-width: 768px) {
+        .grid-2,
+        .grid-3 {
+          grid-template-columns: 1fr;
+        }
+      }
+      .form-group {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .form-group label {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #475569;
+        padding: 0;
+        margin: 0;
+      }
+      .form-group label.required::after {
+        content: " *";
+        color: #dc2626;
+      }
+      .form-group input,
+      .form-group select {
+        height: 36px;
+        padding: 0 10px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        font-size: 13.5px;
+        color: #0f172a;
+        background: #ffffff;
+        width: 100%;
+      }
+      .form-group input[readonly] {
+        background: #f8fafc;
+        color: #64748b;
+      }
+      .multi-item-list {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      .multi-item-card {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 14px 16px;
+      }
+      .multi-item-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 10px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #334155;
+      }
+      .add-row-btn {
+        background: #f0fdfa;
+        color: #0f766e;
+        border: 1px dashed #0f766e;
+        border-radius: 8px;
+        padding: 8px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .add-row-btn:hover {
+        background: #ccfbf1;
+      }
+      .action-bar {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        padding-top: 4px;
+      }
+    </style>
+  </head>
+  <body class="admin-page">
+    <!-- 頂部系統導航列（與全站一致） -->
+    <header class="navbar">
+      <div class="nav-brand">
+        <div class="brand-text">
+          <h1>{{ school_name }}教師甄選</h1>
+          <p>{{ "報名與查詢系統" if session.get("role") == "candidate" else "試務管理系統" }}</p>
+        </div>
+      </div>
+
+      <div class="nav-user">
+        <div class="admin-pill">
+          {% if session.get("role") == "candidate" %}
+          <span>{{ session.get("candidate_name", "考生") }}</span>
+          {% else %}
+          <span id="current-admin-name">{{ session.get("username", "admin") }}</span>
+          {% endif %}
+        </div>
+        {% if session.get("role") == "candidate" %}
+        <button class="btn-outline-red" onclick="window.location.href='/candidate_logout'">登出</button>
+        {% else %}
+        <button class="btn-outline-red" onclick="handleAdminLogout()">登出</button>
+        {% endif %}
+      </div>
+    </header>
+
+    <!-- 頁面主體 -->
+    <main>
+      <!-- 主要功能頁籤切換欄（與全站一致） -->
+      <nav class="tabs-bar">
+        {% if session.get("role") == "candidate" %}
+        <button class="tab-btn" onclick="window.location.href='/candidate_home'">
+          <span class="tab-badge">1</span>
+          <span>開放報名的場次</span>
+        </button>
+        <button class="tab-btn" onclick="window.location.href='/candidate_home?tab=tab-applied-events'">
+          <span class="tab-badge">2</span>
+          <span>查看報名的場次</span>
+        </button>
+        <button class="tab-btn active" onclick="window.location.href='/profile/{{ user_id }}/edit'">
+          <span class="tab-badge">3</span>
+          <span>維護個人履歷表</span>
+        </button>
+        {% else %}
+        <button class="tab-btn" onclick="window.location.href='/admin_home'">
+          <span class="tab-badge">1</span>
+          <span>甄選場次建立與管理</span>
+        </button>
+        <button class="tab-btn active" onclick="window.location.href='/admin_home?tab=tab-all-candidates'">
+          <span class="tab-badge">2</span>
+          <span>全體註冊考生資料</span>
+        </button>
+        <button class="tab-btn" onclick="window.location.href='/admin_home?tab=tab-subjects'">
+          <span class="tab-badge">3</span>
+          <span>招考科別代碼管理</span>
+        </button>
+        {% endif %}
+      </nav>
+
+      <!-- ================= 編輯考生個人履歷工作區 ================= -->
+      <section class="tab-pane active">
+        <div id="candidate-resume-edit-view" class="resume-edit-stack" data-user-id="{{ user_id }}">
+          <!-- 頂部返回列 -->
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            {% if session.get("role") == "candidate" %}
+            <button
+              type="button"
+              class="btn btn-outline"
+              onclick="window.location.href='/candidate_home'"
+              style="padding: 7px 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; border-radius: 8px;"
+            >
+              <span style="font-size: 15px;">←</span> 返回考生服務主頁
+            </button>
+            {% else %}
+            <button
+              type="button"
+              class="btn btn-outline"
+              onclick="window.location.href='/admin_home?tab=tab-all-candidates'"
+              style="padding: 7px 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; border-radius: 8px;"
+            >
+              <span style="font-size: 15px;">←</span> 返回全體註冊考生資料
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline"
+              onclick="window.location.href='/profile/{{ user_id }}'"
+              style="padding: 7px 14px; font-weight: 600;"
+            >
+              檢視唯讀履歷頁
+            </button>
+            {% endif %}
+          </div>
+
+          <div
+            id="resume-edit-error"
+            style="display: none; padding: 12px 16px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; color: #b91c1c; font-size: 13.5px; font-weight: 500;"
+          ></div>
+
+          <form id="resume-edit-form" class="resume-edit-stack" onsubmit="handleResumeSave(event)" novalidate>
+            <!-- 區塊一：基本個人資訊 -->
+            <div class="resume-section-card">
+              <div class="resume-section-header">
+                <span class="resume-section-title">① 基本個人資訊</span>
+              </div>
+
+              <div class="basic-info-layout">
+                <div class="photo-column">
+                  <div class="photo-preview" id="photo-box">
+                    <img src="" id="current-user-photo" alt="證件大頭照" />
+                  </div>
+                  <input type="file" id="photo-upload-input" accept="image/*" style="display: none;" onchange="previewNewPhoto(event)" />
+                  <input type="hidden" id="user-photo-data" />
+                  <button
+                    type="button"
+                    class="btn btn-outline"
+                    style="font-size: 12.5px; padding: 6px 12px; width: 100%; display: inline-flex; align-items: center; justify-content: center; text-align: center;"
+                    onclick="document.getElementById('photo-upload-input').click()"
+                  >
+                    更換照片
+                  </button>
+                </div>
+
+                <div style="flex: 1; width: 100%;">
+                  <div class="grid-3">
+                    <div class="form-group">
+                      <label class="required">身分證字號</label>
+                      <input type="text" id="user-nid" readonly />
+                    </div>
+                    <div class="form-group">
+                      <label class="required">中文姓氏</label>
+                      <input type="text" id="user-lastname" placeholder="請輸入中文姓氏" required />
+                    </div>
+                    <div class="form-group">
+                      <label class="required">中文名字</label>
+                      <input type="text" id="user-firstname" placeholder="請輸入中文名字" required />
+                    </div>
+                  </div>
+
+                  <div class="grid-3" style="margin-top: 12px;">
+                    <div class="form-group">
+                      <label class="required">性別</label>
+                      <select id="user-gender" required>
+                        <option value="女">女</option>
+                        <option value="男">男</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label class="required">出生年月日</label>
+                      <input type="date" id="user-birth" required />
+                    </div>
+                    <div class="form-group">
+                      <label class="required">兵役狀況</label>
+                      <select id="user-military" required>
+                        <option value="免役">免役</option>
+                        <option value="役畢">役畢</option>
+                        <option value="未役">未役</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="grid-2" style="margin-top: 12px;">
+                    <div class="form-group">
+                      <label class="required">聯絡電話 / 手機</label>
+                      <input type="text" id="user-phone" inputmode="numeric" placeholder="例：0912345678" oninput="this.value = this.value.replace(/\D/g, '')" required />
+                    </div>
+                    <div class="form-group">
+                      <label class="required">電子郵件信箱 (Email)</label>
+                      <input type="email" id="user-email" placeholder="請輸入電子郵件信箱" required />
+                    </div>
+                  </div>
+
+                  <div class="grid-2" style="margin-top: 12px;">
+                    <div class="form-group">
+                      <label class="required">通訊地址</label>
+                      <input type="text" id="user-contact-addr" placeholder="請輸入通訊地址" required />
+                    </div>
+                    <div class="form-group">
+                      <label class="required">戶籍地址</label>
+                      <input type="text" id="user-perm-addr" placeholder="請輸入戶籍地址" required />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 區塊二：學歷資訊 -->
+            <div class="resume-section-card">
+              <div class="resume-section-header">
+                <span class="resume-section-title">② 學歷資訊（可填寫多筆）</span>
+                <span class="resume-section-badge">由高中職起填至最高學歷（高中職與大學為必填）</span>
+              </div>
+
+              <div id="edu-list" class="multi-item-list"></div>
+              <button type="button" class="add-row-btn" onclick="addEducationRow()">+ 新增一筆學歷</button>
+            </div>
+
+            <!-- 區塊三：修畢師資職前教育證明書 -->
+            <div class="resume-section-card">
+              <div class="resume-section-header">
+                <span class="resume-section-title">③ 修畢師資職前教育證明書</span>
+                <span class="resume-section-badge">選填，無則免填</span>
+              </div>
+
+              <div class="grid-3">
+                <div class="form-group">
+                  <label for="cte-school">師培學校名稱</label>
+                  <input type="text" id="cte-school" placeholder="請輸入師培學校名稱" />
+                </div>
+                <div class="form-group">
+                  <label for="cte-cert-num">修畢證明書字號</label>
+                  <input type="text" id="cte-cert-num" placeholder="請輸入修畢證明書字號" />
+                </div>
+                <div class="form-group">
+                  <label for="cte-subject">培育專門科別</label>
+                  <select id="cte-subject" class="subject-select"></select>
+                </div>
+              </div>
+
+              <div class="grid-2" style="margin-top: 12px;">
+                <div class="form-group">
+                  <label for="cte-intern-school">半年教育實習服務學校</label>
+                  <input type="text" id="cte-intern-school" placeholder="請輸入教育實習學校" />
+                </div>
+                <div class="form-group">
+                  <label for="cte-special">是否修畢特教三學分</label>
+                  <select id="cte-special">
+                    <option value="true">是（已修畢特教三學分）</option>
+                    <option value="false">否</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="grid-2" style="margin-top: 12px;">
+                <div class="form-group">
+                  <label for="cte-prof-credits">教育專業課程學分</label>
+                  <input type="number" id="cte-prof-credits" min="0" max="999.9" step="0.1" placeholder="例如：26" />
+                </div>
+                <div class="form-group">
+                  <label for="cte-spec-credits">教育專門課程學分</label>
+                  <input type="number" id="cte-spec-credits" min="0" max="999.9" step="0.1" placeholder="例如：32" />
+                </div>
+              </div>
+            </div>
+
+            <!-- 區塊四：合格教師證書 -->
+            <div class="resume-section-card">
+              <div class="resume-section-header">
+                <span class="resume-section-title">④ 合格教師證書資訊（可填寫多筆）</span>
+                <span class="resume-section-badge">選填，無則免填</span>
+              </div>
+
+              <div id="cert-list" class="multi-item-list"></div>
+              <button type="button" class="add-row-btn" onclick="addCertRow()">+ 新增一筆教師證書</button>
+            </div>
+
+            <!-- 區塊五：學校服務經歷 -->
+            <div class="resume-section-card">
+              <div class="resume-section-header">
+                <span class="resume-section-title">⑤ 學校服務經歷（可填寫多筆）</span>
+                <span class="resume-section-badge">選填，無則免填</span>
+              </div>
+
+              <div id="exp-list" class="multi-item-list"></div>
+              <button type="button" class="add-row-btn" onclick="addExpRow()">+ 新增一筆服務經歷</button>
+            </div>
+
+            <!-- 底部儲存動作條 -->
+            <div class="action-bar">
+              <button
+                type="button"
+                class="btn btn-outline"
+                style="padding: 9px 18px;"
+                onclick="window.location.href='{{ '/candidate_home' if session.get('role') == 'candidate' else '/admin_home?tab=tab-all-candidates' }}'"
+              >
+                取消返回
+              </button>
+              <button type="submit" class="btn btn-primary" style="padding: 9px 22px;">儲存履歷變更</button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>{{ school_name }}教務處</p>
+    </footer>
+
+    <script src="{{ url_for('static', filename='js/resume_validation.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/candidate_resume_edit.js') }}"></script>
+  </body>
+</html>

@@ -1,81 +1,151 @@
 #!/usr/bin/env python3
-"""從獨立教學明文密碼表讀入 -> bcrypt -> INSERT 至既有 PostgreSQL 帳號表。
-不建立 Table，不把雜湊輸出到磁碟，不在日誌顯示密碼。
-預設只匯入 3 名考生；確認操作後使用 --all 產生 1000 筆 + 3 名管理員。
+"""將測試明碼密碼轉為 bcrypt 並寫入既有 PostgreSQL 帳號表。
+
+預設先處理 3 位考生；--all 匯入全部考生及管理員。
+已有帳號會先核對密碼是否吻合；不吻合時中止，不會靜默略過。
+不建立資料表、不輸出明碼密碼或 bcrypt hash 到檔案。
 """
 from __future__ import annotations
-import argparse, csv, getpass, os, sys
+
+import argparse
+import csv
+import getpass
+import os
 from pathlib import Path
 
 try:
- import bcrypt
- import psycopg
-except ImportError:
- print('請先在 VS Code 終端機執行：python -m pip install bcrypt "psycopg[binary]"')
- raise
+    import bcrypt
+    import psycopg
+except ImportError as exc:
+    raise SystemExit('請先執行：python -m pip install bcrypt "psycopg[binary]"') from exc
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / 'data'
 SECRETS = DATA / 'test_credentials'
 
 
-def pg_connect():
- params={'host':os.getenv('PGHOST','localhost'), 'port':os.getenv('PGPORT','5432'),
-         'dbname':os.getenv('PGDATABASE','teacher_selection'), 'user':os.getenv('PGUSER','postgres')}
- pw=os.getenv('PGPASSWORD')
- if pw is None:pw=getpass.getpass('PostgreSQL 資料庫密碼（只用於連線，不寫入檔案）：')
- params['password']=pw
- return psycopg.connect(**params)
+def read_csv(path: Path) -> list[dict[str, str]]:
+    with path.open('r', encoding='utf-8-sig', newline='') as f:
+        return list(csv.DictReader(f))
 
-def read_csv(path):
- with open(path,'r',encoding='utf-8-sig',newline='') as f:return list(csv.DictReader(f))
 
-def main():
- cli=argparse.ArgumentParser(description='教學：bcrypt 產生密碼雜湊，寫入已建立的資料庫')
- group=cli.add_mutually_exclusive_group()
- group.add_argument('--all',action='store_true',help='匯入完整 1000 名考生以及 3 位管理員')
- group.add_argument('--limit',type=int,default=3,help='先測試前 N 名考生（預設 3）')
- args=cli.parse_args()
- candidate_passwords=read_csv(SECRETS/'Candidate_Passwords_Training.csv')
- admin_passwords=read_csv(SECRETS/'Admin_Passwords_Training.csv')
- 
- profile_rows = read_csv(DATA / 'Candidate_Profile.csv')
+def connect():
+    dbname = os.getenv('PGDATABASE')
+    if not dbname:
+        raise ValueError('為避免誤連資料庫，請先設定 PGDATABASE（PowerShell：$env:PGDATABASE="資料庫名稱"）')
+    password = os.getenv('PGPASSWORD')
+    if password is None:
+        password = getpass.getpass('PostgreSQL 資料庫密碼：')
+    return psycopg.connect(
+        host=os.getenv('PGHOST', 'localhost'),
+        port=os.getenv('PGPORT', '5432'),
+        dbname=dbname,
+        user=os.getenv('PGUSER', 'postgres'),
+        password=password,
+    )
 
- profile_ids = {row['candidate_id'] for row in profile_rows}
- password_ids = [row['candidate_id'] for row in candidate_passwords]
 
- if len(password_ids) != len(set(password_ids)):
-    raise ValueError('密碼 CSV 中有重複的 candidate_id')
+def checked_password(row: dict[str, str]) -> bytes:
+    value = row.get('plaintext_password', '')
+    if not value:
+        raise ValueError('密碼 CSV 有空白 plaintext_password')
+    encoded = value.encode('utf-8')
+    if len(encoded) > 72:
+        raise ValueError('bcrypt 密碼不能超過 72 bytes')
+    return encoded
 
- if set(password_ids) != profile_ids:
-    raise ValueError('密碼 CSV 與 Candidate_Profile.csv 的考生編號不一致')
 
- target=candidate_passwords if args.all else candidate_passwords[:args.limit]
- if not target:raise ValueError('沒有需要匯入的考生')
- print(f'本次預計處理 {len(target)} 名考生；帳號將儲存 bcrypt hash，絕不儲存明文。')
- if args.all:print('同時處理管理員帳號。')
- inserted_candidate=inserted_admin=0
- with pg_connect() as conn:  # psycopg transaction context commits when successful
-  with conn.cursor() as cur:
-   for i,row in enumerate(target,1):
-    cid=row['candidate_id'];p=row['plaintext_password'].encode('utf-8')
-    if len(p)>72:raise ValueError('bcrypt 限制密碼最長 72 bytes')
-    cur.execute('SELECT 1 FROM candidate_account WHERE candidate_id=%s',(cid,))
-    if cur.fetchone():continue
-    hashed=bcrypt.hashpw(p,bcrypt.gensalt(rounds=12)).decode('utf-8')
-    cur.execute('INSERT INTO candidate_account(candidate_id,password_hash) VALUES (%s,%s)',(cid,hashed))
-    inserted_candidate+=1
-    if i%100==0:print('已處理考生帳號：',i)
-   if args.all:
-    for row in admin_passwords:
-     name=row['admin_username']
-     cur.execute('SELECT 1 FROM admin_user WHERE admin_username=%s',(name,))
-     if cur.fetchone():continue
-     p=row['plaintext_password'].encode('utf-8')
-     hashed=bcrypt.hashpw(p,bcrypt.gensalt(rounds=12)).decode('utf-8')
-     cur.execute('INSERT INTO admin_user(admin_username,password_hash) VALUES (%s,%s)',(name,hashed))
-     inserted_admin+=1
- print('成功新增考生',inserted_candidate,'人；管理員',inserted_admin,'人。已存在的帳號略過。')
- print('請用 SELECT candidate_id, LEFT(password_hash, 7) FROM candidate_account LIMIT 3; 檢查 $2b$12$ 前綴。')
+def ensure_existing_password_matches(plain: bytes, hashed: str, account: str) -> None:
+    try:
+        matches = bcrypt.checkpw(plain, hashed.encode('utf-8'))
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f'{account} 的既有密碼不是可驗證的 bcrypt hash；請先備份並檢查資料庫') from exc
+    if not matches:
+        raise ValueError(
+            f'{account} 已存在，但資料庫 hash 與新版密碼 CSV 不相符。'
+            '為避免覆蓋正式帳號，本程式不會自動重設。請先確認備份和清空測試資料的步驟。'
+        )
 
-if __name__=='__main__':main()
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description='測試帳號 bcrypt 安全匯入')
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--all', action='store_true', help='匯入完整考生及管理員帳號')
+    group.add_argument('--limit', type=int, default=3, help='先處理前 N 位考生（預設 3）')
+    args = parser.parse_args()
+    if args.limit is not None and args.limit < 1:
+        parser.error('--limit 必須至少為 1')
+
+    candidate_passwords = read_csv(SECRETS / 'Candidate_Passwords_Training.csv')
+    admin_passwords = read_csv(SECRETS / 'Admin_Passwords_Training.csv')
+    profile_rows = read_csv(DATA / 'Candidate_Profile.csv')
+    profile_ids = {r['candidate_id'] for r in profile_rows}
+    password_ids = [r['candidate_id'] for r in candidate_passwords]
+    if len(password_ids) != 1000 or len(set(password_ids)) != 1000:
+        raise ValueError('考生密碼 CSV 應有 1,000 個不重複的 candidate_id')
+    if set(password_ids) != profile_ids:
+        raise ValueError('考生密碼 CSV 與 Candidate_Profile.csv 的 candidate_id 不一致')
+    admin_names = [r['admin_username'] for r in admin_passwords]
+    if len(admin_names) != len(set(admin_names)):
+        raise ValueError('管理員密碼 CSV 有重複的 admin_username')
+
+    candidates = candidate_passwords if args.all else candidate_passwords[:args.limit]
+    admins = admin_passwords if args.all else []
+    # 在任何資料庫寫入前，先確認所有明碼密碼符合 bcrypt 限制
+    for r in candidates:
+        checked_password(r)
+    for r in admins:
+        checked_password(r)
+
+    created_candidates = created_admins = 0
+    with connect() as conn:  # 成功時 COMMIT；有異常時 ROLLBACK
+        with conn.cursor() as cur:
+            cur.execute('SELECT current_database()')
+            print('目前連線資料庫：', cur.fetchone()[0])
+            # 先驗證所有「已存在」的密碼，避免處理到一半才發現版本不一致。
+            cur.execute('SELECT candidate_id, password_hash FROM candidate_account')
+            existing_candidates = dict(cur.fetchall())
+            cur.execute('SELECT admin_username, password_hash FROM admin_user')
+            existing_admins = dict(cur.fetchall())
+            for row in candidates:
+                cid = row['candidate_id']
+                if cid in existing_candidates:
+                    ensure_existing_password_matches(
+                        checked_password(row), existing_candidates[cid], f'考生 {cid}'
+                    )
+            for row in admins:
+                name = row['admin_username']
+                if name in existing_admins:
+                    ensure_existing_password_matches(
+                        checked_password(row), existing_admins[name], f'管理員 {name}'
+                    )
+
+            for i, row in enumerate(candidates, 1):
+                cid = row['candidate_id']
+                if cid not in existing_candidates:
+                    hashed = bcrypt.hashpw(
+                        checked_password(row), bcrypt.gensalt(rounds=12)
+                    ).decode('utf-8')
+                    cur.execute(
+                        'INSERT INTO candidate_account (candidate_id, password_hash) VALUES (%s, %s)',
+                        (cid, hashed),
+                    )
+                    created_candidates += 1
+                if i % 100 == 0:
+                    print(f'已處理 {i}/{len(candidates)} 位考生帳號')
+            for row in admins:
+                name = row['admin_username']
+                if name not in existing_admins:
+                    hashed = bcrypt.hashpw(
+                        checked_password(row), bcrypt.gensalt(rounds=12)
+                    ).decode('utf-8')
+                    cur.execute(
+                        'INSERT INTO admin_user (admin_username, password_hash) VALUES (%s, %s)',
+                        (name, hashed),
+                    )
+                    created_admins += 1
+    print(f'完成：新增考生 {created_candidates} 人、管理員 {created_admins} 人；已存在且密碼一致者略過。')
+
+
+if __name__ == '__main__':
+    main()
