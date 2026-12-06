@@ -663,8 +663,9 @@ def _score(v):
 def _scores_update(code: str, scores: dict, stage: str) -> None:
     """登錄分數；分數有變動者，連動清空後續結果（前端規則）。
 
-    初試分數變動 → 初試結果要重新核定，所以一併取消複試資格，並清空複試成績與結果
-    （資料庫規定沒有複試資格就不能有複試成績）。
+    初試分數變動 → 清空初試、複試結果，等試務人員在前端重新依名額判定；
+    複試資格與複試成績先保留，重新判定時由 update_prelim_results 依新結果決定
+    （改成未錄取才清除複試資料），避免只是更正分數就把複試成績清掉。
     """
     with tx() as conn, conn.cursor() as cur:
         A._session(cur, code, lock=True)
@@ -672,8 +673,7 @@ def _scores_update(code: str, scores: dict, stage: str) -> None:
             value = _score(raw)
             if value is not None and not (0 <= value <= 100):
                 raise BridgeError(f"{ticket} 的分數須介於 0 到 100")
-            clear = ("prelim_result = NULL, is_secondary_qualified = FALSE, "
-                     "secondary_score = NULL, secondary_result = NULL") if stage == "prelim" \
+            clear = "prelim_result = NULL, secondary_result = NULL" if stage == "prelim" \
                 else "secondary_result = NULL"
             cur.execute(
                 f"""UPDATE exam_application SET {stage}_score = %(v)s,

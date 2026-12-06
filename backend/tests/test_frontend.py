@@ -168,7 +168,10 @@ def test_full_flow(apps):
     # 全員逕行複試：沒有初試分數也能直接核定「錄取複試」
     r = admin.post("/api/admin/update-prelim-results/11593", json={ticket: "錄取複試"}).json
     assert r["ok"] and r["prelim_results"][ticket] == "錄取複試"
-    # 之後改初試分數 → 初試結果清空，複試資格也一併取消（下面登複試分數會被擋）
+    # 重新判定為未錄取 → 複試資格取消（下面登複試分數會被擋）
+    r = admin.post("/api/admin/update-prelim-results/11593", json={ticket: "未錄取"}).json
+    assert r["ok"] and r["prelim_results"][ticket] == "未錄取"
+    # 改初試分數 → 初試結果清空，等前端重新依名額判定
     r = admin.post("/api/admin/update-prelim-scores/11593", json={ticket: 88.5}).json
     assert r["ok"] and r["prelim_scores"][ticket] == 88.5 and r["prelim_results"][ticket] == ""
     r = admin.post("/api/admin/update-secondary-scores/11593", json={ticket: 90}).json
