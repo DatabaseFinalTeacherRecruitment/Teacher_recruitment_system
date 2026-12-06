@@ -968,32 +968,33 @@ def export_resumes():
                      download_name=filename)
 
 
-### 測試
-def export_roster_from_db(event_code: str):
+def export_roster_from_db(event_code: str) -> tuple[bytes, str]:
     """
-    從資料庫撈取指定場次全體報名考生名冊（供對帳與試務使用）並匯出（待後端實作，目前為測試用）
+    從資料庫撈取指定場次全體報名考生名冊（供對帳與試務使用）（已串接資料庫，見 backend_bridge.py）
 
     Args:
         event_code: 場次代碼。
 
     Returns:
-        待後續設計：預計回傳 CSV / Excel 檔案資料流。
+        (CSV 檔案內容 bytes（UTF-8 BOM，Excel 可直接開啟）, 檔名)。場次不存在時拋出 bridge.BridgeError。
     """
-    print(f"匯出場次 {event_code} 全體考生名冊")
+    return bridge.export_roster(event_code)
 
 
-### 測試
 @events_bp.route("/api/admin/export-roster/<event_code>", methods=["GET"])
 def export_roster(event_code):
     """
     匯出指定場次的全體考生名冊（供對帳與試務使用）
-    ### 還沒有實作匯出檔案（CSV / Excel）下載的功能
+
+    欄位：報名編號（繳費代碼）、准考證號碼、身分證字號、姓名、科別代碼、科別、報名時間、繳費狀態、
+    資格狀態、利益衝突、初試成績、初試結果、複試成績、複試結果、備註。
 
     Args:
         event_code: 場次代碼。
 
     Returns:
-        目前暫時回傳 JSON（包含 ok、error 與 event_code），待後續改為回傳可下載檔案。
+        成功：CSV 檔案下載（Content-Type: text/csv）。
+        失敗：JSON（包含 ok、error 與 event_code）。
     """
     # 確認身份
     if session.get("role") != "admin":
@@ -1001,8 +1002,11 @@ def export_roster(event_code):
         return jsonify(return_json), 401
 
     # 對伺服器進行查詢匯出
-    export_roster_from_db(event_code)
+    try:
+        csv_bytes, filename = export_roster_from_db(event_code)
+    except bridge.BridgeError as e:
+        return jsonify({"ok": False, "error": str(e), "event_code": event_code}), 404
 
     # return
-    return_json = {"ok": True, "error": "", "event_code": event_code}
-    return jsonify(return_json), 200
+    return send_file(io.BytesIO(csv_bytes), mimetype="text/csv; charset=utf-8", as_attachment=True,
+                     download_name=filename)

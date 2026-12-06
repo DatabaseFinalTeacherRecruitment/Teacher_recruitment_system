@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import csv
+import io
 import re
 import sys
 from contextlib import contextmanager
@@ -601,6 +603,31 @@ def get_event_applicants(code: str) -> dict:
     return {"issued": issued, "unissued": unissued}
 
 
+ROSTER_HEADER = ["報名編號（繳費代碼）", "准考證號碼", "身分證字號", "姓名", "科別代碼", "科別", "報名時間",
+                 "繳費狀態", "資格狀態", "利益衝突", "初試成績", "初試結果", "複試成績", "複試結果", "備註"]
+
+
+def export_roster(code: str) -> tuple[bytes, str]:
+    """全體報名考生名冊（對帳／試務用）：CSV（UTF-8 BOM，Excel 可直接開啟），依報名編號排序。"""
+    with cursor() as cur:
+        s = A._session(cur, code)
+        rows = sorted(_applicant_rows(cur, code), key=lambda a: a["application_id"])
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\r\n")
+    w.writerow(ROSTER_HEADER)
+    for a in rows:
+        w.writerow([
+            a["application_id"], a["ticket_number"] or "", a["candidate_id"], a["name"], a["subject_id"],
+            subject_label(a["subject_name"]), a["applied_at"].strftime("%Y-%m-%d %H:%M:%S"),
+            "已繳費" if a["is_paid"] else "未繳費",
+            rules.NEEDS_REVIEW if a["needs_review"] else rules.ELIGIBLE, a["coi"] or "無",
+            "" if a["prelim_score"] is None else num(a["prelim_score"]), prelim_ui(a["prelim_result"]),
+            "" if a["secondary_score"] is None else num(a["secondary_score"]),
+            secondary_ui(a["secondary_result"], a["sec_rank"]), a["remarks"] or "",
+        ])
+    return buf.getvalue().encode("utf-8-sig"), f"考生名冊_{code}_{s['session_name']}.csv"
+
+
 def issue_tickets(code: str, application_ids: list) -> dict:
     """前端勾選 = 試務人員核定已繳費且可配發：先登錄已繳費，再依報名時間配發 4 位流水號。"""
     try:
@@ -634,14 +661,19 @@ def _score(v):
 
 
 def _scores_update(code: str, scores: dict, stage: str) -> None:
-    """登錄分數；分數有變動者，連動清空後續結果（前端規則）。"""
+    """登錄分數；分數有變動者，連動清空後續結果（前端規則）。
+
+    初試分數變動 → 初試結果要重新核定，所以一併取消複試資格，並清空複試成績與結果
+    （資料庫規定沒有複試資格就不能有複試成績）。
+    """
     with tx() as conn, conn.cursor() as cur:
         A._session(cur, code, lock=True)
         for ticket, raw in scores.items():
             value = _score(raw)
             if value is not None and not (0 <= value <= 100):
                 raise BridgeError(f"{ticket} 的分數須介於 0 到 100")
-            clear = "prelim_result = NULL, secondary_result = NULL" if stage == "prelim" \
+            clear = ("prelim_result = NULL, is_secondary_qualified = FALSE, "
+                     "secondary_score = NULL, secondary_result = NULL") if stage == "prelim" \
                 else "secondary_result = NULL"
             cur.execute(
                 f"""UPDATE exam_application SET {stage}_score = %(v)s,
