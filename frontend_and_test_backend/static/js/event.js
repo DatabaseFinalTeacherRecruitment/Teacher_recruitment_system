@@ -1630,18 +1630,34 @@ async function exportSelectedResumes(listType) {
   }
 }
 
-// 匯出本場次全體考生名冊（對帳／試務使用，呼叫 /api/admin/export-roster/<event_code>）
+// 匯出本場次全體考生名冊（對帳／試務使用，呼叫 /api/admin/export-roster/<event_code> 下載 CSV 檔案）
 async function exportAllApplicantsRoster() {
   if (!eventCode) return;
 
   const res = await fetch(`/api/admin/export-roster/${encodeURIComponent(eventCode)}`, {
     method: "GET",
   });
-  const data = await res.json();
-  if (!data.ok) {
-    alert(data.error || "匯出全體考生名冊失敗");
+  const type = res.headers.get("Content-Type") || "";
+  if (!res.ok || !type.includes("text/csv")) {
+    let msg = "匯出全體考生名冊失敗";
+    try {
+      const data = await res.json();
+      msg = data.error || msg;
+    } catch (e) {
+      // 非 JSON 回應時使用預設錯誤訊息
+    }
+    alert(msg);
     return;
   }
+
+  const blob = await res.blob();
+  const cd = res.headers.get("Content-Disposition") || "";
+  const m = cd.match(/filename\*=UTF-8''([^;]+)/i) || cd.match(/filename="?([^";]+)"?/i);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = m ? decodeURIComponent(m[1]) : `考生名冊_${eventCode}.csv`;
+  link.click();
+  URL.revokeObjectURL(link.href);
 }
 
 document.addEventListener("DOMContentLoaded", () => {
