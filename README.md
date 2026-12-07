@@ -299,6 +299,18 @@ PostgreSQL 保留個資 `updated_at`、學經歷 `created_at`／`deleted_at` 與
 
 備份存放於 `backend/db_snapshots/`。還原會取代資料庫並嘗試重建 MongoDB 快照；考生上傳的照片檔案不會隨資料庫還原。
 
+### 7.3 專案資料庫備份檔
+
+`database/backup/teacher_selection.dump` 是以 `setup_db.py` 建立的初始測試資料庫（PostgreSQL custom 格式，內容與第 6.1 節筆數相同，含展示場次 `11507`）。若不想執行 `setup_db.py`，也可以直接還原這份備份。請依自己的 PostgreSQL 安裝路徑、帳號及埠號調整，並在 `backend/` 執行：
+
+```powershell
+& "C:\Program Files\PostgreSQL\17\bin\createdb.exe" -U postgres -p 5432 teacher_selection
+& "C:\Program Files\PostgreSQL\17\bin\pg_restore.exe" -U postgres -p 5432 -d teacher_selection --no-owner ..\database\backup\teacher_selection.dump
+.\.venv\Scripts\python.exe scripts\rebuild_resume_snapshots.py --stats
+```
+
+MongoDB 的履歷快照由 PostgreSQL 的歷史資料推導，最後一行會依還原後的資料重建 `resume_snapshots`。若展示場次 `11507` 已過報名期限，請執行第 5.2 節的 `create_demo_session.py`。
+
 ## 8. 專案結構（Project Structure）
 
 ```text
@@ -321,7 +333,8 @@ Teacher_recruitment_system/
 ├── database/
 │   ├── schema.sql            # PostgreSQL 資料表及限制
 │   ├── seed.sql              # 科目初始資料
-│   └── verify_import.sql     # 資料匯入驗證查詢
+│   ├── verify_import.sql     # 資料匯入驗證查詢
+│   └── backup/               # 資料庫備份檔（見 7.3）
 ├── data/
 │   ├── *.csv                 # 模擬考生及甄選資料
 │   ├── photos/               # 測試照片

@@ -28,6 +28,8 @@ Thumbs.db
 *.sqlite
 *.sqlite3
 *.dump
+# 繳交用的資料庫備份檔（只含模擬測試資料）
+!database/backup/teacher_selection.dump
 *.backup
 *.bak
 *.log
