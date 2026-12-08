@@ -12,7 +12,7 @@
 | --- | --- |
 | 考生 | 註冊、登入、修改個人資料及學經歷、管理教師資格證明、甄選報名、查詢繳費資訊、准考證與成績結果 |
 | 試務人員 | 管理場次、科別與員額、審查報考資格、登錄繳費、配發准考證、登錄成績、核定錄取結果與名次、公告結果、匯出 PDF 履歷 |
-| 資料庫 | 履歷版本管理、報名時履歷鎖定、關聯式資料驗證、MongoDB 快照重建、測試資料重置與備份還原 |
+| 資料庫 | 履歷版本管理、報名時履歷鎖定、關聯式資料驗證、MongoDB 快照重建、測試資料重置與備份還原、資料分析與 SQL 效能實驗 |
 
 ## 2. 使用技術（Tech Stack）
 
@@ -268,6 +268,20 @@ UNION ALL SELECT 'exam_application', COUNT(*) FROM exam_application;
 
 PostgreSQL 保留個資 `updated_at`、學經歷 `created_at`／`deleted_at` 與報名 `applied_at`；報名時鎖定當下的個資版本及時間。MongoDB 的 `snapshot_at` 對應 PostgreSQL 的履歷異動事件時間，而不是快照實際匯入 MongoDB 的時間，因此可從 PostgreSQL 重建原有歷史。
 
+### 6.5 資料處理與分析
+
+本專案另提供 PostgreSQL 與 MongoDB 的資料分析腳本，包含報名概況、初試成績、歷史報名資格符合率、報名時間分布及履歷快照分析，並支援跨資料庫分析報名前的履歷異動情形。
+
+各項查詢的執行方式、統計口徑及注意事項請參閱 [資料處理與分析（報告第 3.3 節）](database/analysis/README.md)。
+
+### 6.6 SQL 效能優化與索引分析
+
+效能實驗於獨立測試資料庫 `teacher_selection_bench` 進行，在初始資料的基礎上新增 100,000 名合成考生及 600,000 筆報名紀錄，並比較歷史學歷查詢的索引效能、報名名單查詢的不同索引配置，以及資格符合率查詢的 SQL 改寫效能。
+
+測試資料庫建置、資料完整性驗證、實驗執行方式及測量結果請參閱 [SQL 效能優化與索引分析（報告第 3.4 節）](database/bench/README.md)。
+
+> 第 6.5、6.6 節為選用的資料分析與效能實驗。一般安裝及網站展示不需執行大量測試資料生成，請勿在展示資料庫 `teacher_selection` 執行生成腳本。
+
 ## 7. 資料庫重置與備份（Database Reset & Backup）
 
 > 以下操作僅適用於本機測試資料庫。重置會刪除現有資料，請先關閉網站並備份重要資料。
@@ -334,6 +348,8 @@ Teacher_recruitment_system/
 │   ├── schema.sql            # PostgreSQL 資料表及限制
 │   ├── seed.sql              # 科目初始資料
 │   ├── verify_import.sql     # 資料匯入驗證查詢
+│   ├── analysis/             # PostgreSQL、MongoDB 資料分析（見 6.5）
+│   ├── bench/                # 大量測試資料與 SQL 效能實驗（見 6.6）
 │   └── backup/               # 資料庫備份檔（見 7.3）
 ├── data/
 │   ├── *.csv                 # 模擬考生及甄選資料
@@ -366,6 +382,8 @@ Teacher_recruitment_system/
 
 - [後端 API 說明](backend/README.md)
 - [完整測試步驟](docs/測試步驟.md)
+- [資料處理與分析](database/analysis/README.md)
+- [SQL 效能優化與索引分析](database/bench/README.md)
 - [GitHub Repository](https://github.com/DatabaseFinalTeacherRecruitment/Teacher_recruitment_system)
 
 本專案提供的資料及帳密供課程測試使用。請勿輸入真實個資或使用正式密碼；本機 `.env`、資料庫備份、HTTPS 私鑰及實際上傳的個人照片不應提交至 GitHub。本安裝教學以本機開發及展示為目的，非正式對外部署指引。

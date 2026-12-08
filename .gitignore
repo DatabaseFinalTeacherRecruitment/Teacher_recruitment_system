@@ -1,4 +1,3 @@
-
 # Python virtual environments
 .venv/
 venv/
@@ -28,8 +27,10 @@ Thumbs.db
 *.sqlite
 *.sqlite3
 *.dump
-# 繳交用的資料庫備份檔（只含模擬測試資料）
+
+# Database backup for submission (synthetic test data only)
 !database/backup/teacher_selection.dump
+
 *.backup
 *.bak
 *.log
@@ -42,3 +43,12 @@ backend/certs/
 
 # Database snapshots (backend/scripts/db_snapshot.py) contain personal data and password hashes
 backend/db_snapshots/
+
+# Python testing cache
+.pytest_cache/
+
+# Database benchmark temporary outputs
+/database/bench/results/
+
+# Database analysis temporary outputs
+/database/analysis/results/
