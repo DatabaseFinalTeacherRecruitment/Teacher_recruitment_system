@@ -40,3 +40,10 @@ backend/certs/
 
 # Database snapshots (backend/scripts/db_snapshot.py) contain personal data and password hashes
 backend/db_snapshots/
+
+# Python testing cache
+.pytest_cache/
+
+# Database benchmark temporary outputs
+/database/bench/results/
+/database/analysis/results/
