@@ -1,4 +1,3 @@
-
 # Python virtual environments
 .venv/
 venv/
@@ -28,6 +27,10 @@ Thumbs.db
 *.sqlite
 *.sqlite3
 *.dump
+
+# Database backup for submission (synthetic test data only)
+!database/backup/teacher_selection.dump
+
 *.backup
 *.bak
 *.log
@@ -46,4 +49,6 @@ backend/db_snapshots/
 
 # Database benchmark temporary outputs
 /database/bench/results/
+
+# Database analysis temporary outputs
 /database/analysis/results/

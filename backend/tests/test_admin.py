@@ -229,3 +229,33 @@ def test_demo_session_script(test_dsn):
         assert "已更新" in ensure_demo_session(conn, code)
         s = conn.execute("SELECT *, LOCALTIMESTAMP AS now FROM exam_session WHERE session_id = %s", (code,)).fetchone()
         assert s["registration_start_at"] <= s["now"] <= s["registration_end_at"]
+
+
+def test_concurrent_ticket_assignment_has_no_duplicates(test_dsn, client, new_candidate, db):
+    """多位試務人員同時對同一場次配發准考證：號碼不重複、流水號連續（場次列鎖）。"""
+    from app import schemas
+    from app.routers import admin as A
+
+    apps = [_closed_session_applicant(client, new_candidate, db, "EN", 100 + m)[2] for m in range(8)]
+    before = db.execute("SELECT COALESCE(MAX(RIGHT(ticket_number, 4)::int), 0) FROM exam_application "
+                        "WHERE session_id = '11591' AND subject_id = 'EN'").fetchone()[0]
+    start, errors = threading.Barrier(len(apps)), []
+
+    def worker(app_id: int):  # 每個執行緒 = 一位試務人員、一條自己的連線、一筆交易
+        try:
+            with psycopg.connect(test_dsn, row_factory=dict_row) as conn:
+                start.wait()
+                A.mark_payments("11591", schemas.PaymentIn(application_ids=[app_id]), conn=conn)
+                A.assign_tickets("11591", schemas.TicketIn(application_ids=[app_id]), conn=conn)
+        except Exception as e:  # pragma: no cover
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in apps]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    tickets = [r[0] for r in db.execute("SELECT ticket_number FROM exam_application "
+                                        "WHERE application_id = ANY(%s)", (apps,)).fetchall()]
+    assert sorted(tickets) == [f"11591EN{n:04d}" for n in range(before + 1, before + len(apps) + 1)]
