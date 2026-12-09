@@ -39,7 +39,6 @@ WITH session_stats AS (
     FROM public.exam_session AS s
     LEFT JOIN public.exam_application AS a
         ON a.session_id = s.session_id
-    WHERE current_database() = 'teacher_selection_bench'
     GROUP BY s.session_id, s.session_name,
              s.registration_start_at, s.registration_end_at
 )
@@ -65,7 +64,6 @@ WITH daily_counts AS (
            COUNT(*) AS daily_count
     FROM public.exam_application AS a
     JOIN public.exam_session AS s ON s.session_id = a.session_id
-    WHERE current_database() = 'teacher_selection_bench'
       AND a.applied_at BETWEEN s.registration_start_at AND s.registration_end_at
     GROUP BY a.session_id, a.applied_at::date
 ), calendar AS (
@@ -81,7 +79,6 @@ WITH daily_counts AS (
     LEFT JOIN daily_counts AS dc
         ON dc.session_id = s.session_id
        AND dc.registration_date = d.day_at::date
-    WHERE current_database() = 'teacher_selection_bench'
 ), daily_stats AS (
     SELECT calendar.*,
            SUM(daily_count) OVER (PARTITION BY session_id) AS total_valid_count,
@@ -110,7 +107,6 @@ WITH daily_counts AS (
            COUNT(*) AS daily_count
     FROM public.exam_application AS a
     JOIN public.exam_session AS s ON s.session_id = a.session_id
-    WHERE current_database() = 'teacher_selection_bench'
       AND a.applied_at BETWEEN s.registration_start_at AND s.registration_end_at
     GROUP BY a.session_id, s.session_name, a.applied_at::date
 ), ranked AS (
