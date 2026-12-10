@@ -37,8 +37,10 @@ def candidate_profile_page(user_id):
     Args:
         user_id: 考生識別代碼（使用者 ID）。
     """
-    # 確認身份（僅限管理員或本人瀏覽）
-    if not _can_access_profile(user_id):
+    # 此頁面含報名次數、未繳費次數與歷次紀錄，僅限管理員瀏覽；考生導回個人履歷編輯頁
+    if session.get("role") == "candidate":
+        return redirect(f"/profile/{session.get('user_id', user_id)}/edit")
+    if session.get("role") != "admin":
         return _login_redirect()
 
     return render_template("candidate_profile.html", user_id=user_id, event_code="", is_locked=False)
@@ -53,8 +55,10 @@ def candidate_locked_profile_page(event_code, user_id):
         event_code: 甄選場次代碼。
         user_id: 考生識別代碼（使用者 ID）。
     """
-    # 確認身份（僅限管理員或本人瀏覽）
-    if not _can_access_profile(user_id):
+    # 此頁面含報名次數、未繳費次數與歷次紀錄，僅限管理員瀏覽；考生導回個人履歷編輯頁
+    if session.get("role") == "candidate":
+        return redirect(f"/profile/{session.get('user_id', user_id)}/edit")
+    if session.get("role") != "admin":
         return _login_redirect()
 
     return render_template("candidate_profile.html", user_id=user_id, event_code=event_code, is_locked=True)

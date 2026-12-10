@@ -149,7 +149,7 @@ function renderUnifiedTimeline() {
       return `
         <div style="display: grid; grid-template-columns: 230px 210px 1fr; align-items: center; gap: 12px; height: 42px;">
           <!-- 欄 1：左箭頭 + 時間軸節點 + 名稱 -->
-          <div style="position: relative; display: flex; align-items: center; height: 100%; padding-left: 40px; min-width: 640px;">
+          <div style="position: relative; display: flex; align-items: center; height: 100%; padding-left: 40px; min-width: 0;">
             ${arrowHtml}
             ${lineHtml}
             <div style="position: absolute; left: 18px; top: 50%; transform: translateY(-50%); width: 12px; height: 12px; border-radius: 50%; background: ${dotColor}; border: 2px solid #ffffff; box-shadow: 0 0 0 1.5px ${dotColor}; z-index: 1;"></div>

@@ -239,7 +239,6 @@
                 <input
                   type="text"
                   id="modal-session-id"
-                  value="11403"
                   placeholder="例如：11403"
                   class="input-code"
                   required
@@ -248,7 +247,7 @@
 
               <div class="form-field">
                 <label for="modal-fee">報名費用（新台幣）</label>
-                <input type="number" id="modal-fee" value="500" min="0" step="100" required />
+                <input type="number" id="modal-fee" placeholder="例如：300" min="0" step="100" required />
               </div>
 
               <div class="form-field create-exam-full">
@@ -256,7 +255,6 @@
                 <input
                   type="text"
                   id="modal-session-name"
-                  value="114學年度代理教師甄選（二招）"
                   placeholder="例如：114學年度代理教師甄選（二招）"
                   required
                 />
@@ -264,21 +262,22 @@
 
               <div class="form-field">
                 <label for="modal-exam-type">甄選類型</label>
-                <select id="modal-exam-type" onchange="handleExamTypeChange(this.value)">
+                <select id="modal-exam-type" onchange="handleExamTypeChange(this.value)" required>
+                  <option value="" selected disabled>請選擇</option>
                   <option value="regular">正式教師甄選</option>
                   <option value="parttime">兼任教師甄選</option>
                   <option value="sub_1">代理代課教師甄選（一招）</option>
-                  <option value="sub_2" selected>代理代課教師甄選（二招）</option>
+                  <option value="sub_2">代理代課教師甄選（二招）</option>
                   <option value="sub_3">代理代課教師甄選（三招及以上）</option>
                 </select>
               </div>
 
               <div class="form-field">
-                <label for="modal-eligibility-display">法定應考門檻（自動對應）</label>
+                <label for="modal-eligibility-display">法定應考門檻</label>
                 <input
                   type="text"
                   id="modal-eligibility-display"
-                  value="修畢師資職前教育課程者"
+                  placeholder="請先選擇甄選類型"
                   class="input-readonly-highlight"
                   readonly
                 />
@@ -304,7 +303,6 @@
           <div class="create-exam-section">
             <div class="create-exam-section-title">
               重要期程時間軸
-              <span class="create-exam-section-hint">（依時間先後順序設定各階段起始與開放時間）</span>
             </div>
 
             <div class="create-exam-timeline">
@@ -315,7 +313,7 @@
                   <label for="date-inquiry-start" class="create-exam-timeline-label">查詢開放</label>
                 </div>
                 <div class="create-exam-timeline-input">
-                  <input type="datetime-local" id="date-inquiry-start" value="2026-12-01T09:00" required />
+                  <input type="datetime-local" id="date-inquiry-start" required />
                 </div>
               </div>
 
@@ -326,7 +324,7 @@
                   <label for="date-reg-start" class="create-exam-timeline-label">報名起始</label>
                 </div>
                 <div class="create-exam-timeline-input">
-                  <input type="datetime-local" id="date-reg-start" value="2026-12-05T09:00" required />
+                  <input type="datetime-local" id="date-reg-start" required />
                 </div>
               </div>
 
@@ -337,7 +335,7 @@
                   <label for="date-reg-end" class="create-exam-timeline-label">報名截止</label>
                 </div>
                 <div class="create-exam-timeline-input">
-                  <input type="datetime-local" id="date-reg-end" value="2026-12-15T17:00" required />
+                  <input type="datetime-local" id="date-reg-end" required />
                 </div>
               </div>
 
@@ -348,7 +346,7 @@
                   <label for="modal-ticket-open-at" class="create-exam-timeline-label">准考證號碼開放查詢</label>
                 </div>
                 <div class="create-exam-timeline-input">
-                  <input type="datetime-local" id="modal-ticket-open-at" value="2026-12-16T10:00" />
+                  <input type="datetime-local" id="modal-ticket-open-at" />
                 </div>
               </div>
 
@@ -359,7 +357,7 @@
                   <label for="date-prelim" class="create-exam-timeline-label">初選日期</label>
                 </div>
                 <div class="create-exam-timeline-input">
-                  <input type="datetime-local" id="date-prelim" value="2026-12-20T09:00" required />
+                  <input type="datetime-local" id="date-prelim" required />
                 </div>
               </div>
 
@@ -370,7 +368,7 @@
                   <label for="modal-prelim-open-at" class="create-exam-timeline-label">初試成績與結果開放查詢</label>
                 </div>
                 <div class="create-exam-timeline-input">
-                  <input type="datetime-local" id="modal-prelim-open-at" value="2026-12-22T12:00" />
+                  <input type="datetime-local" id="modal-prelim-open-at" />
                 </div>
               </div>
 
@@ -381,7 +379,7 @@
                   <label for="date-secondary-exam" class="create-exam-timeline-label">複選日期</label>
                 </div>
                 <div class="create-exam-timeline-input">
-                  <input type="datetime-local" id="date-secondary-exam" value="2026-12-28T09:00" required />
+                  <input type="datetime-local" id="date-secondary-exam" required />
                 </div>
               </div>
 
@@ -392,7 +390,7 @@
                   <label for="modal-secondary-open-at" class="create-exam-timeline-label">複試成績與結果開放查詢</label>
                 </div>
                 <div class="create-exam-timeline-input">
-                  <input type="datetime-local" id="modal-secondary-open-at" value="2026-12-30T16:00" />
+                  <input type="datetime-local" id="modal-secondary-open-at" />
                 </div>
               </div>
 
@@ -402,7 +400,7 @@
                   <label for="date-inquiry-end" class="create-exam-timeline-label">查詢截止日</label>
                 </div>
                 <div class="create-exam-timeline-input">
-                  <input type="datetime-local" id="date-inquiry-end" value="2027-01-15T17:00" required />
+                  <input type="datetime-local" id="date-inquiry-end" required />
                 </div>
               </div>
             </div>

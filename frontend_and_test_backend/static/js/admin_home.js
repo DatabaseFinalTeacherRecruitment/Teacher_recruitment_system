@@ -592,8 +592,14 @@ async function openCreateExamModal() {
     refreshSubjectSelectOptions();
   }
 
+  const form = document.getElementById("create-exam-form");
+  if (form) form.reset();
+
   const examTypeEl = document.getElementById("modal-exam-type");
-  if (examTypeEl) handleExamTypeChange(examTypeEl.value);
+  if (examTypeEl) {
+    examTypeEl.value = "";
+    handleExamTypeChange("");
+  }
 
   validateCreateExamTimeline();
   modal.style.display = "flex";

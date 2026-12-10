@@ -52,3 +52,6 @@ backend/db_snapshots/
 
 # Database analysis temporary outputs
 /database/analysis/results/
+
+# Local refactored standalone copy (do not sync)
+teacher_recruitment_system/

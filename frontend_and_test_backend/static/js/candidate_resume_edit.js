@@ -367,7 +367,7 @@ async function handleResumeSave(event) {
   }
 
   alert("個人履歷變更已送出儲存！");
-  window.location.href = `/profile/${encodeURIComponent(editUserId)}`;
+  // 儲存後維持在原本的履歷編輯畫面，不再跳轉至管理端唯讀歷次紀錄頁
 }
 
 document.addEventListener("DOMContentLoaded", () => {

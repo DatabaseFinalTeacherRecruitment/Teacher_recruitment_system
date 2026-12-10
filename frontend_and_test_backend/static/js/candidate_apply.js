@@ -81,7 +81,7 @@ if (applyForm) {
     const data = await res.json();
 
     if (data.ok) {
-      alert(`報名申請已送出！報名編號：${data.application_id}`);
+      alert("報名申請已送出！請務必於報名截止前完成繳費。");
       window.location.href = "/candidate_home";
     } else {
       alert(data.error || "送出報名失敗");
